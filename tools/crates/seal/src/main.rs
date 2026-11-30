@@ -457,7 +457,7 @@ fn run(cli: Cli) -> Result<Value> {
                 chonk_lib::table(&table);
                 return Ok(Value::Null);
             }
-            Ok(json!(rows))
+            Ok(json!({"snapshots":rows}))
         }
         Cmd::Diff { id } => {
             let m = match id {
@@ -501,7 +501,11 @@ fn run(cli: Cli) -> Result<Value> {
                 serde_json::to_writer(&mut f, &v)?;
                 f.persist(p)?;
             } else {
-                println!("{v}")
+                if cli.json {
+                    chonk_lib::report_versioned(v, true, 0)?;
+                } else {
+                    println!("{v}");
+                }
             }
             Ok(Value::Null)
         }
@@ -512,7 +516,7 @@ fn main() -> std::process::ExitCode {
         let machine = cli.json;
         let value = run(cli)?;
         if !value.is_null() {
-            chonk_lib::report(&value, machine);
+            chonk_lib::report_versioned(value, machine, 0)?;
         }
         Ok(0)
     })

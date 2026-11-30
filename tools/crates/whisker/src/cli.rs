@@ -10,6 +10,10 @@ pub(super) struct Cli {
 }
 #[derive(Subcommand)]
 pub(super) enum Cmd {
+    Shield {
+        #[command(subcommand)]
+        command: Shield,
+    },
     Lease {
         #[command(subcommand)]
         command: Lease,
@@ -69,6 +73,29 @@ pub(super) enum Protocol {
     Udp,
 }
 
+#[derive(Subcommand)]
+pub(super) enum Shield {
+    Apply {
+        #[arg(long, default_value = "/usr/share/chonkos/nftables/default.nft")]
+        file: std::path::PathBuf,
+        #[arg(long,value_parser=shield_duration)]
+        confirm: u64,
+    },
+    Confirm,
+    Status,
+    #[command(hide = true)]
+    Rollback {
+        token: String,
+    },
+}
+fn shield_duration(value: &str) -> Result<u64, String> {
+    let seconds = chonk_lib::duration(value)?;
+    if (15..=600).contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err("Expected 15s through 10m".into())
+    }
+}
 fn lease_duration(value: &str) -> Result<u64, String> {
     let seconds = chonk_lib::duration(value)?;
     if (10..=86400).contains(&seconds) {

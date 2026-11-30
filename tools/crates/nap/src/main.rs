@@ -135,14 +135,8 @@ fn main() -> std::process::ExitCode {
     chonk_lib::run_cli::<Cli>(|cli, machine| {
         #[cfg(target_os = "linux")]
         {
-            let versioned = matches!(cli.cmd, Cmd::Dive { .. });
             let (value, code) = linux::run(cli.cmd, machine)?;
-            if versioned {
-                chonk_lib::report_versioned(value, cli.json, code)
-            } else {
-                chonk_lib::report(&value, cli.json);
-                Ok(code)
-            }
+            chonk_lib::report_versioned(value, cli.json, code)
         }
         #[cfg(not(target_os = "linux"))]
         {

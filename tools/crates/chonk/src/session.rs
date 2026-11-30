@@ -159,21 +159,130 @@ fn reload(warnings: &mut Vec<String>) {
     }
 }
 
-pub fn mode(name: &str, dark: bool, dry: bool) -> Result<Value> {
+pub fn init(force: bool) -> Result<Value> {
+    let dir = base()?;
+    for name in [
+        "generated",
+        "overrides/sway",
+        "overrides/waybar",
+        "overrides/foot",
+        "overrides/fuzzel",
+        "overrides/mako",
+        "overrides/tmux",
+    ] {
+        #[cfg(target_os = "linux")]
+        open_generated(&dir.join(name))?;
+        #[cfg(not(target_os = "linux"))]
+        fs::create_dir_all(dir.join(name))?;
+    }
+    let config = dir.join("chonk.toml");
+    let contents = r#"schema_version = 1
+
+[system]
+mode = "desktop"
+profile = "dev"
+
+[power]
+battery_guard = "auto"
+lid_homelab = "ignore"
+dive_shutdown_percent = 20
+
+[appearance]
+palette = "arctic-slate"
+chonky_waybar = true
+font_mono = "JetBrains Mono"
+font_size = 11
+"#;
+    if force {
+        write_public_config(&config, contents)?;
+    } else {
+        use std::io::Write;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        temp.write_all(contents.as_bytes())?;
+        temp.as_file().sync_all()?;
+        if let Err(e) = temp.persist_noclobber(&config) {
+            if e.error.kind() != io::ErrorKind::AlreadyExists {
+                return Err(e.error.into());
+            }
+        }
+    }
+    apply(None, false)
+}
+
+pub fn other_manager() -> Result<Option<String>> {
+    match fs::read_link("/etc/systemd/system/display-manager.service") {
+        Ok(path) => {
+            let name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .context("Invalid display manager alias")?;
+            ensure!(
+                name.ends_with(".service") && !name.starts_with('-'),
+                "Invalid display manager unit"
+            );
+            Ok((name != "greetd.service").then(|| name.to_owned()))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn zram_config() -> Value {
+    let local = "/etc/chonkos/zramswap";
+    let default = "/etc/default/zramswap";
+    let source = output(
+        "systemctl",
+        &[
+            "show",
+            "-p",
+            "BindReadOnlyPaths",
+            "--value",
+            "zramswap.service",
+        ],
+    )
+    .ok()
+    .map(|paths| {
+        if paths.contains(&format!("{local}:{default}")) {
+            local
+        } else {
+            default
+        }
+    });
+    json!({"source":source,"settings":source.and_then(read),"chonkos":read(local),"default":read(default)})
+}
+
+fn should_arm_dive(power_supply: &Path, force: bool) -> bool {
+    force
+        || chonk_lib::metrics::battery_paths_at(power_supply)
+            .next()
+            .is_some()
+}
+
+pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value> {
     let state = Path::new("/var/lib/chonkos/mode");
     let dash = "chonkos-tty-dash@tty1.service";
     if name == "status" {
+        let saved = read(state);
+        let target = output("systemctl", &["get-default"])?;
+        let greetd = chonk_lib::unit_active("greetd.service");
+        let dashboard = chonk_lib::unit_active(dash);
+        let drift = match saved.as_deref() {
+            Some("desktop") => !greetd || dashboard || target.trim() != "graphical.target",
+            Some("homelab") => greetd || !dashboard || target.trim() != "multi-user.target",
+            _ => true,
+        };
         return Ok(
-            json!({"mode":read(state),"default_target":output("systemctl",&["get-default"]).ok().map(|s|s.trim().to_owned()),"greetd_active":chonk_lib::unit_active("greetd.service"),"dashboard_active":chonk_lib::unit_active(dash)}),
+            json!({"mode":saved,"default_target":target.trim(),"greetd_active":greetd,"dashboard_active":dashboard,"ups_armed":Path::new("/var/lib/chonkos/nap-dive.enabled").try_exists()?,"drift":drift}),
         );
     }
     ensure!(dry || chonk_lib::root(), "Run with sudo");
     // The login session may disappear while systemd switches the active console.
     if !dry && env::var_os("CHONKOS_MODE_WORKER").is_none() {
         let mut worker = std::process::Command::new("systemd-run");
-        worker.stdout(std::process::Stdio::from(std::io::stderr()));
+
         worker.args([
             "--wait",
+            "--pipe",
             "--collect",
             "--quiet",
             "--unit=chonkos-mode-switch",
@@ -188,34 +297,54 @@ pub fn mode(name: &str, dark: bool, dry: bool) -> Result<Value> {
         if dark {
             worker.arg("--dark");
         }
+        if force_dive {
+            worker.arg("--force-dive");
+        }
+        worker.arg("--json");
+        let response = worker.output()?;
         ensure!(
-            worker.status()?.success(),
-            "Mode switch failed; inspect journalctl -u chonkos-mode-switch"
+            response.status.success(),
+            "Mode switch failed: {} {}. Inspect journalctl -u chonkos-mode-switch",
+            String::from_utf8_lossy(&response.stdout),
+            String::from_utf8_lossy(&response.stderr)
         );
         return Ok(json!({"mode":name,"dry_run":false}));
     }
     let c = load(None)?;
     let threshold = c.dive_shutdown_percent.to_string();
-    let mut steps = Vec::new();
+    let manager = other_manager()?;
+    let mut steps = vec![vec!["chonk", "profile", &c.profile]];
     if name == "homelab" {
         steps.push(vec!["systemctl", "set-default", "multi-user.target"]);
-        steps.push(vec!["nap", "lid", "ignore"]);
+        steps.push(vec!["nap", "lid", &c.lid_homelab]);
         let guard = output("nap", &["guard", "status", "--json"])
-            .ok()
-            .and_then(|s| serde_json::from_slice::<Value>(s.as_bytes()).ok());
-        if guard
-            .as_ref()
-            .and_then(|v| v["driver"].as_str())
-            .is_some_and(|d| d != "unsupported")
+            .context("Checking nap guard status. Verify nap and retry the mode switch")?;
+        let guard: Value = serde_json::from_slice(guard.as_bytes())?;
+        if guard["driver"]
+            .as_str()
+            .context("Missing battery guard driver")?
+            != "unsupported"
         {
-            steps.push(vec!["nap", "guard", "enable"]);
+            steps.push(match c.battery_guard.as_str() {
+                "off" => vec!["nap", "guard", "disable"],
+                "auto" => vec!["nap", "guard", "enable"],
+                limit => vec!["nap", "guard", "enable", "--limit", limit],
+            });
         }
-        steps.push(vec!["nap", "dive", "enable", "--threshold", &threshold]);
+        if should_arm_dive(Path::new("/sys/class/power_supply"), force_dive) {
+            steps.push(vec!["nap", "dive", "enable", "--threshold", &threshold]);
+        }
         if dark {
             steps.push(vec!["nap", "dark", "on"]);
         }
-        steps.push(vec!["systemctl", "disable", "greetd.service"]);
-        steps.push(vec!["systemctl", "enable", "--now", dash]);
+        if let Some(unit) = manager.as_deref() {
+            steps.push(vec!["systemctl", "disable", "--now", unit]);
+        }
+        if Path::new("/usr/lib/systemd/system/greetd.service").exists() {
+            steps.push(vec!["systemctl", "disable", "--now", "greetd.service"]);
+        }
+        steps.push(vec!["systemctl", "enable", dash]);
+        steps.push(vec!["systemctl", "start", dash]);
     } else {
         ensure!(
             ["/usr/sbin/greetd", "/usr/bin/greetd"]
@@ -223,20 +352,39 @@ pub fn mode(name: &str, dark: bool, dry: bool) -> Result<Value> {
                 .any(|p| Path::new(p).is_file()),
             "Install greetd with sudo apt install chonkos-desktop"
         );
+        if let Some(unit) = manager.as_deref() {
+            steps.push(vec!["systemctl", "disable", "--now", unit]);
+        }
         steps.extend([
-            vec!["systemctl", "disable", dash],
+            vec!["systemctl", "disable", "--now", dash],
+            vec!["nap", "dive", "disable"],
             vec!["nap", "dark", "off"],
             vec!["nap", "lid", "sleep"],
             vec!["systemctl", "set-default", "graphical.target"],
-            vec!["systemctl", "enable", "--now", "greetd.service"],
+            vec!["systemctl", "enable", "--force", "greetd.service"],
+            vec!["systemctl", "start", "greetd.service"],
         ]);
     }
     if !dry {
         for step in &steps {
-            let result = output(step[0], &step[1..]);
-            if step[1] != "disable" {
-                result?;
+            let mut cmd = std::process::Command::new(step[0]);
+            cmd.args(&step[1..]);
+            if step.starts_with(&["nap", "dive"]) {
+                cmd.env("CHONKOS_MODE_DIVE", "1");
             }
+            let recovery = || {
+                format!(
+                    "Failed step {}. Correct the reported problem and rerun chonk mode {name}",
+                    step.join(" ")
+                )
+            };
+            let result = cmd.output().with_context(recovery)?;
+            ensure!(
+                result.status.success(),
+                "{}: {}",
+                recovery(),
+                String::from_utf8_lossy(&result.stderr)
+            );
         }
         write_public_config(state, &format!("{name}\n"))?;
     }
@@ -264,4 +412,24 @@ pub fn doctor() -> (String, String, bool) {
         .into(),
         valid,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn homelab_requires_a_present_battery_unless_forced() -> Result<()> {
+        let supply = tempfile::tempdir()?;
+        let battery = supply.path().join("BAT0");
+        assert!(!should_arm_dive(supply.path(), false));
+        assert!(should_arm_dive(supply.path(), true));
+        fs::create_dir(&battery)?;
+        fs::write(battery.join("type"), "Battery\n")?;
+        fs::write(battery.join("present"), "0\n")?;
+        assert!(!should_arm_dive(supply.path(), false));
+        fs::write(battery.join("present"), "1\n")?;
+        assert!(should_arm_dive(supply.path(), false));
+        Ok(())
+    }
 }

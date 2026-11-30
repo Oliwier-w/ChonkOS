@@ -184,12 +184,14 @@ fn release_field<'a>(contents: &'a str, key: &str) -> Option<&'a str> {
 
 fn execute(cmd: Cmd) -> Result<(Value, bool)> {
     match cmd {
+        Cmd::Init { force } => Ok((session::init(force)?, true)),
         Cmd::Apply { config, dry_run } => Ok((session::apply(config.as_deref(), dry_run)?, true)),
         Cmd::Mode {
             name,
+            force_dive,
             dark,
             dry_run,
-        } => Ok((session::mode(&name, dark, dry_run)?, true)),
+        } => Ok((session::mode(&name, dark, dry_run, force_dive)?, true)),
         Cmd::Mood { .. } => Ok((dashboard::mood(), true)),
         Cmd::Card { .. } => Ok((card::collect()?, true)),
         Cmd::Try { .. } => unreachable!(),
@@ -253,7 +255,7 @@ fn execute(cmd: Cmd) -> Result<(Value, bool)> {
                 && disk.is_some()
                 && failed.as_ref().is_some_and(|s| s.trim().is_empty());
             Ok((
-                json!({"chonk_toml":config,"nvidia_driver":nvidia,"timestamp":chonk_lib::utc_now()?,"chonkos":id,"chonkos-system":system,"apt_sources":sources,"keyring":key,"dpkg_parent_debian":parent_debian,"id_like_debian":id_like_debian,"zram_active":swap,"root_used_percent":disk,"disk_warning":disk.is_some_and(|v|v>85),"failed_units":failed}),
+                json!({"display_manager_conflict":session::other_manager()?,"zram0_active":chonk_lib::metrics::zram_active(),"zramswap_config":session::zram_config(),"ssh_active":chonk_lib::unit_active("ssh.service"),"shield_pending":Path::new(chonk_lib::SHIELD_PENDING).try_exists()?,"chonk_toml":config,"nvidia_driver":nvidia,"timestamp":chonk_lib::utc_now()?,"chonkos":id,"chonkos-system":system,"apt_sources":sources,"keyring":key,"dpkg_parent_debian":parent_debian,"id_like_debian":id_like_debian,"zram_active":swap,"root_used_percent":disk,"disk_warning":disk.is_some_and(|v|v>85),"failed_units":failed}),
                 ok,
             ))
         }
@@ -332,7 +334,13 @@ fn run_cli(cli: Cli, machine_requested: bool) -> Result<i32> {
         Cmd::Card { plain, .. } => Some(plain),
         _ => None,
     };
-    let (value, ok) = execute(cli.command)?;
+    let (mut value, ok) = execute(cli.command)?;
+    if cli.json && value.is_object() {
+        value["schema_version"] = 1.into();
+        if value.get("timestamp").is_none() {
+            value["timestamp"] = chonk_lib::utc_now()?.into();
+        }
+    }
     if !ok {
         if !machine_requested {
             chonk_lib::report(&value, false);

@@ -296,6 +296,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "time",
 ]
 
 [[package]]
@@ -361,6 +362,7 @@ dependencies = [
  "chonk-lib",
  "clap",
  "serde_json",
+ "time",
 ]
 
 [[package]]
@@ -553,6 +555,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "time",
 ]
 
 [[package]]

@@ -11,8 +11,16 @@ pub const SEAL_STORE: &str = "/var/lib/chonkos/seals";
 pub mod config;
 pub mod metrics;
 
+pub const SHIELD_PENDING: &str = "/var/lib/chonkos/shield-pending.json";
+
 pub fn utc_now() -> Result<String> {
-    let now = time::OffsetDateTime::now_utc();
+    utc_after(0)
+}
+
+pub fn utc_after(seconds: u64) -> Result<String> {
+    let now = time::OffsetDateTime::now_utc()
+        .checked_add(time::Duration::seconds(seconds.try_into()?))
+        .context("UTC deadline overflow")?;
     let (year, month, day) = now.to_calendar_date();
     let (hour, minute, second, nanos) = now.to_hms_nano();
     ensure!(
@@ -59,6 +67,14 @@ impl LidMode {
 }
 
 pub fn write_public_config(path: &Path, contents: &str) -> Result<()> {
+    write_config(path, contents, true)
+}
+pub fn write_private_config(path: &Path, contents: &str) -> Result<()> {
+    write_config(path, contents, false)
+}
+fn write_config(path: &Path, contents: &str, public: bool) -> Result<()> {
+    #[cfg(not(unix))]
+    let _ = public;
     let dir = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -70,7 +86,11 @@ pub fn write_public_config(path: &Path, contents: &str) -> Result<()> {
     {
         use std::os::unix::fs::PermissionsExt;
         tmp.as_file()
-            .set_permissions(fs::Permissions::from_mode(0o644))?;
+            .set_permissions(fs::Permissions::from_mode(if public {
+                0o644
+            } else {
+                0o600
+            }))?;
     }
     tmp.as_file().sync_all()?;
     tmp.persist(path)

@@ -5,6 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod cli;
+mod shield;
 use cli::{Cli, Cmd};
 #[cfg(any(test, target_os = "linux"))]
 mod lease;
@@ -293,6 +294,7 @@ fn resolve(name: &str, address: impl ToSocketAddrs) -> Result<Vec<std::net::Sock
 
 fn run(cli: Cli) -> Result<(Value, i32)> {
     match cli.cmd {
+        Cmd::Shield { command } => Ok((shield::run(command)?, 0)),
         #[cfg(target_os = "linux")]
         Cmd::Lease { command } => {
             Ok((lease::run(std::path::Path::new("/"), command, cli.json)?, 0))
@@ -380,7 +382,7 @@ fn main() -> std::process::ExitCode {
         let json = cli.json;
         let versioned = matches!(
             cli.cmd,
-            Cmd::Lease { .. } | Cmd::Baseline { .. } | Cmd::Drift
+            Cmd::Shield { .. } | Cmd::Lease { .. } | Cmd::Baseline { .. } | Cmd::Drift
         );
         let (value, code) = run(cli)?;
         if code != 0 {

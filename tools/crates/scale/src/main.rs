@@ -3,6 +3,7 @@ use chonk_lib::{bytes, metrics, output, size};
 use serde_json::json;
 use std::{collections::HashSet, fs};
 mod cli;
+mod weight;
 use cli::{Cli, Cmd};
 fn pkg(s: &str) -> Option<(u64, &str)> {
     let (n, name) = s.split_once('\t')?;
@@ -48,7 +49,12 @@ fn run(cli: Cli) -> Result<()> {
             memory = metrics::zram_stats();
             top
         }
-        Cmd::Pkg { top } => {
+        Cmd::Pkg {
+            weight: true,
+            limit,
+            ..
+        } => return weight::run(limit.unwrap_or(20), cli.json),
+        Cmd::Pkg { top, .. } => {
             let marked = output("apt-mark", &["showmanual"])?;
             let manual: HashSet<_> = marked.lines().collect();
             for (n, p) in output("dpkg-query", &["-W", r"-f=${Installed-Size}\t${Package}\n"])?
@@ -104,7 +110,7 @@ fn run(cli: Cli) -> Result<()> {
     if cli.json {
         println!(
             "{}",
-            json!({"rows":rows,"unit":if timed{"ms"}else{"bytes"},"zram":z})
+            json!({"schema_version":1,"timestamp":chonk_lib::utc_now()?,"rows":rows,"unit":if timed{"ms"}else{"bytes"},"zram":z})
         );
         return Ok(());
     }

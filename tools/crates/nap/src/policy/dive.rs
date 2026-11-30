@@ -13,6 +13,8 @@ const STATE: &str = "var/lib/chonkos/nap-dive.enabled";
 
 #[derive(Deserialize, Serialize)]
 struct Config {
+    #[serde(default)]
+    mode_armed: bool,
     threshold_percent: u8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     services: Vec<String>,
@@ -77,25 +79,43 @@ fn power(root_dir: &Path) -> Result<(bool, Vec<Value>)> {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn run(root_dir: &Path, mode: Option<Dive>, dry_run: bool) -> Result<Value> {
-    run_with(root_dir, mode, dry_run, |command, args| {
-        chonk_lib::output(command, args).map(|_| ())
-    })
+    run_with(
+        root_dir,
+        mode,
+        dry_run,
+        std::env::var_os("CHONKOS_MODE_DIVE").is_some(),
+        |command, args| chonk_lib::output(command, args).map(|_| ()),
+    )
 }
 
 fn run_with(
     root_dir: &Path,
     mode: Option<Dive>,
     dry_run: bool,
+    automatic: bool,
     mut execute: impl FnMut(&str, &[&str]) -> Result<()>,
 ) -> Result<Value> {
     let path = root_dir.join(STATE);
+    let _lock = if matches!(mode, Some(Dive::Enable { .. } | Dive::Disable)) {
+        ensure!(chonk_lib::root_at(root_dir), "Run with sudo");
+        fs::create_dir_all(path.parent().unwrap())?;
+        let lock = fs::File::create(path.with_extension("lock"))?;
+        lock.lock()?;
+        Some(lock)
+    } else {
+        None
+    };
     let config = match mode {
         Some(Dive::Enable {
             threshold,
             services,
         }) => {
             ensure!(chonk_lib::root_at(root_dir), "Run with sudo");
+            if automatic && path.try_exists()? {
+                return Ok(json!({"status":"enabled"}));
+            }
             let config = Config {
+                mode_armed: automatic,
                 threshold_percent: threshold,
                 services,
             };
@@ -105,6 +125,9 @@ fn run_with(
         }
         Some(Dive::Disable) => {
             ensure!(chonk_lib::root_at(root_dir), "Run with sudo");
+            if automatic && !Config::load(&path)?.is_some_and(|c| c.mode_armed) {
+                return Ok(json!({"changed":false}));
+            }
             remove_if_present(&path)?;
             return Ok(json!({"status":"disabled"}));
         }
@@ -230,7 +253,7 @@ mod tests {
         let path = root.path();
         let forbidden = |_: &str, _: &[&str]| panic!("Unexpected external command");
         assert_eq!(
-            run_with(path, None, false, forbidden)?["status"],
+            run_with(path, None, false, false, forbidden)?["status"],
             "disabled"
         );
         fs::create_dir_all(path.join("proc/self"))?;
@@ -242,10 +265,11 @@ mod tests {
                 services: vec!["web.service".into()],
             }),
             false,
+            false,
             forbidden,
         )?;
         assert_eq!(
-            run_with(path, None, false, forbidden)?["status"],
+            run_with(path, None, false, false, forbidden)?["status"],
             "no_battery"
         );
         let battery = path.join("sys/class/power_supply/BAT0");
@@ -256,12 +280,12 @@ mod tests {
         fs::create_dir_all(&ac)?;
         fs::write(ac.join("online"), "1\n")?;
         assert_eq!(
-            run_with(path, None, false, forbidden)?["status"],
+            run_with(path, None, false, false, forbidden)?["status"],
             "ac_online"
         );
         fs::write(ac.join("online"), "0\n")?;
         fs::write(battery.join("capacity"), "15\n")?;
-        let dry = run_with(path, None, true, forbidden)?;
+        let dry = run_with(path, None, true, false, forbidden)?;
         assert_eq!(dry["status"], "dry_run");
         assert_eq!(
             dry["steps"],
@@ -274,7 +298,7 @@ mod tests {
         );
         fs::write(battery.join("capacity"), "20\n")?;
         let mut calls = Vec::new();
-        let result = run_with(path, None, false, |cmd, args| {
+        let result = run_with(path, None, false, false, |cmd, args| {
             calls.push(
                 std::iter::once(cmd)
                     .chain(args.iter().copied())
@@ -296,11 +320,39 @@ mod tests {
         fs::create_dir_all(&backlight)?;
         fs::write(backlight.join("brightness"), "12")?;
         assert_eq!(
-            run_with(path, None, false, forbidden)?["status"],
+            run_with(path, None, false, false, forbidden)?["status"],
             "on_battery_monitoring"
         );
         assert_eq!(fs::read_to_string(backlight.join("brightness"))?, "0");
         assert_eq!(fs::read_to_string(wifi)?, "Existing settings");
         Ok(())
     }
+}
+
+#[test]
+fn desktop_disarms_only_mode_owned_policy() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    fs::create_dir_all(path.join("proc/self"))?;
+    fs::write(path.join("proc/self/status"), "Uid: 0 0 0 0\n")?;
+    let forbidden = |_: &str, _: &[&str]| panic!("Unexpected external command");
+    let enable = || {
+        Some(Dive::Enable {
+            threshold: 20,
+            services: vec![],
+        })
+    };
+    run_with(path, enable(), false, true, forbidden)?;
+    assert!(path.join(STATE).exists());
+    run_with(path, Some(Dive::Disable), false, true, forbidden)?;
+    assert!(!path.join(STATE).exists());
+    run_with(path, enable(), false, false, forbidden)?;
+    let before = fs::read(path.join(STATE))?;
+    run_with(path, enable(), false, true, forbidden)?;
+    run_with(path, Some(Dive::Disable), false, true, forbidden)?;
+    assert_eq!(fs::read(path.join(STATE))?, before);
+    fs::write(path.join(STATE), r#"{"threshold_percent":25}"#)?;
+    run_with(path, Some(Dive::Disable), false, true, forbidden)?;
+    assert!(path.join(STATE).exists());
+    Ok(())
 }

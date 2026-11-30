@@ -3,14 +3,14 @@ use std::{
     collections::BTreeSet,
     fs,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 pub fn read(path: impl AsRef<std::path::Path>) -> Option<String> {
     fs::read_to_string(path).ok().map(|s| s.trim().to_owned())
 }
 
-pub fn entries(path: &str) -> impl DoubleEndedIterator<Item = PathBuf> {
+pub fn entries(path: impl AsRef<Path>) -> impl DoubleEndedIterator<Item = PathBuf> {
     let mut paths: Vec<_> = fs::read_dir(path)
         .into_iter()
         .flatten()
@@ -62,7 +62,11 @@ pub fn zram_active() -> Option<bool> {
 }
 
 pub fn battery_paths() -> impl Iterator<Item = PathBuf> {
-    entries("/sys/class/power_supply").filter(|p| {
+    battery_paths_at(Path::new("/sys/class/power_supply"))
+}
+
+pub fn battery_paths_at(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    entries(path).filter(|p| {
         read(p.join("type")).as_deref() == Some("Battery")
             && read(p.join("present")).as_deref() != Some("0")
     })
