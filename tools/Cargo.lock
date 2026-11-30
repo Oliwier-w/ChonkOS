@@ -87,7 +87,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chonk"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "chonk-lib",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "chonk-lib"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "nap"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "chonk-lib",
@@ -419,7 +419,7 @@ dependencies = [
 
 [[package]]
 name = "scale"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "chonk-lib",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "seal"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "chonk-lib",
@@ -619,7 +619,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "whisker"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "chonk-lib",
@@ -648,7 +648,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anyhow",
  "chonk-lib",
