@@ -18,6 +18,25 @@ CRITICAL changes are found.
 Print machine-readable JSON on stdout instead of a table.
 .SH COMMANDS
 .TP
+.BR shield " apply [\fB\-\-file\fR PATH] \fB\-\-confirm\fR DURATION"
+Apply an nftables ruleset (default /usr/share/chonkos/nftables/default.nft)
+with a dead-man's switch. DURATION is 15 s to 10 m. The ruleset and a
+rollback snapshot (/var/lib/chonkos/shield-backup.nft) are validated, a
+transient systemd-run timer (chonkos-shield-rollback-<pid>.timer) is armed
+before applying, and the pending state is stored in
+/var/lib/chonkos/shield-pending.json; an unconfirmed change is rolled back
+when the timer fires. Requires root. With \fB\-\-json\fR prints the pending
+state object with deadline, target, backup, token and unit.
+.TP
+.BR shield " confirm"
+Keep the pending ruleset: remove the pending state and stop the rollback
+timer. Requires root. With \fB\-\-json\fR prints
+{"confirmed":true,"timer_stopped":true}.
+.TP
+.BR shield " status"
+Report the pending change and deadline ({"pending":null} when idle). Does not
+require root.
+.TP
 .BR ports " [\fB\-\-all\fR]"
 List listening sockets from /proc/net/{tcp,tcp6,udp,udp6} with owner PID and
 process name; each row is tagged exposed, local or interface. \fB\-\-all\fR
@@ -71,6 +90,12 @@ resolved by the tool itself. \fBnet\fR and \fBwatch\fR detect failed
 address or the systemd-resolved stub at 127.0.0.53.
 .SH EXAMPLES
 .TP
+sudo whisker shield apply --confirm 60s
+.TP
+sudo whisker shield confirm
+.TP
+whisker shield status
+.TP
 whisker ports
 .TP
 whisker --json ports --all
@@ -98,6 +123,12 @@ whisker watch 192.168.1.10:22 --timeout 10
 .TP
 .I /var/lib/chonkos/whisker-baseline.json
 Saved socket baseline used by \fBdrift\fR.
+.TP
+.I /var/lib/chonkos/shield-pending.json
+Pending shield change (deadline, target, backup, token, timer unit).
+.TP
+.I /var/lib/chonkos/shield-backup.nft
+Rollback snapshot of the ruleset before \fBshield apply\fR.
 .SH SEE ALSO
 .BR nap (1),
 .BR chonk (1)

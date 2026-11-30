@@ -18,11 +18,18 @@ Exit status is 0 on success and 1 on any error.
 Print machine-readable JSON on stdout instead of a table.
 .SH COMMANDS
 .TP
+.BR init " [\fB\-\-force\fR]"
+Create ~/.config/chonkos/ (generated/, overrides/{sway,waybar,foot,fuzzel,
+mako,tmux}/) with a default chonk.toml, then apply the theme. Without
+\fB\-\-force\fR an existing chonk.toml is never overwritten; \fB\-\-force\fR
+resets the configuration but keeps hand-written overrides.
+.TP
 .B doctor
 Check system health: ChonkOS os-release ID, chonkos-system sysctl drop-in
 (warning only), APT sources, keyring, ZRAM swap (/dev/zram0), root disk usage
-(warning above 85%), and failed systemd units.
-Exits 1 if any check fails.
+(warning above 85%), failed systemd units, SSH state, a pending whisker shield
+change, a conflicting display-manager alias, the ZRAM swap config source, and
+the NVIDIA driver. Exits 1 if any check fails.
 .TP
 .BR update " [\fB\-\-yes\fR]"
 Run apt-get update, upgrade, and autoremove. Requires root; exits 1 otherwise.
@@ -50,15 +57,20 @@ waybar and tmux. As root, a \fBpre\-apply\fR seal is created first.
 \fB\-\-dry\-run\fR writes nothing and skips the reload. With \fB\-\-json\fR prints
 {"dry_run":...,"files":[...],"warnings":[...]}.
 .TP
-.BR mode " <\fIdesktop|homelab|status\fR> [\fB\-\-dark\fR] [\fB\-\-dry\-run\fR]"
+.BR mode " <\fIdesktop|homelab|status\fR> [\fB\-\-dark\fR] [\fB\-\-force\-dive\fR] [\fB\-\-dry\-run\fR]"
 Chameleon Mode. \fIdesktop\fR sets graphical.target, enables greetd.service
-(requires chonkos-desktop) and disables the TTY dashboard. \fIhomelab\fR sets
-multi-user.target, enables chonkos-tty-dash@tty1.service, disables greetd,
-sets the lid action to ignore, and enables the battery guard and nap dive when
-a battery is present; \fB\-\-dark\fR also runs \fBnap dark on\fR. \fIstatus\fR
-reports the saved mode, default target, and greetd/dashboard state. Changes
-require root; \fB\-\-dry\-run\fR only prints the planned steps. With
-\fB\-\-json\fR prints {"mode":...,"dry_run":...,"steps":[[...]]}.
+(requires chonkos-desktop), disables the TTY dashboard, and disarms mode-owned
+UPS policies. \fIhomelab\fR sets multi-user.target, enables
+chonkos-tty-dash@tty1.service, disables greetd and any foreign display-manager
+alias, sets the lid action to ignore, and enables the battery guard and
+nap dive when a battery is present; \fB\-\-force\-dive\fR arms the UPS policy
+even without a detected battery, \fB\-\-dark\fR also runs \fBnap dark on\fR.
+\fIstatus\fR reports the saved mode, default target, greetd/dashboard state,
+whether the UPS policy is armed (ups_armed), and a drift flag when the saved
+mode disagrees with the live target. Changes require root and re-exec through
+a transient chonkos-mode-switch systemd worker; \fB\-\-dry\-run\fR only prints
+the planned steps. With \fB\-\-json\fR prints
+{"mode":...,"dry_run":...,"steps":[[...]]}.
 .TP
 .BR mood " [\fB\-\-waybar\fR]"
 Report the system mood (calm, seal, alert or hot) from temperature, PSS,
@@ -87,6 +99,8 @@ With \fItool\fR (chonk, scale, nap, whisker or seal), print only that tool's
 section; unknown names exit 1.
 .SH EXAMPLES
 .TP
+chonk init
+.TP
 chonk doctor
 .TP
 chonk --json doctor
@@ -106,6 +120,8 @@ chonk apply --dry-run
 sudo chonk apply
 .TP
 sudo chonk mode homelab --dark
+.TP
+sudo chonk mode homelab --force-dive
 .TP
 chonk mode status
 .TP

@@ -1,14 +1,14 @@
-#!/usr/bin/env bash
-set -euo pipefail
+#!/bin/sh
+set -e
 # Run from the source checkout. pages/ is the checked-out gh-pages worktree.
 source_dir=$PWD
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap 'rm -rf "$work"' 0
 cd pages
 mkdir -p pool/main
 for deb in "$source_dir"/build/*.deb; do
     dest=pool/main/${deb##*/}
-    if [[ -e $dest ]]; then
+    if [ -e "$dest" ]; then
         cmp "$deb" "$dest" || { echo "Published package changed: $dest; bump its version" >&2; exit 1; }
     else
         cp "$deb" "$dest"
@@ -42,37 +42,42 @@ apt-ftparchive --no-md5 --no-sha1 --no-sha512 \
 grep -Fxq 'Acquire-By-Hash: yes' "$work/Release"
 mkdir -p "$suite"
 cp -R "$work/indices/." "$suite/"
-for index in "$suite"/main/binary-{amd64,all}/Packages{,.gz,.xz}; do
-    hash=$(sha256sum "$index" | cut -d' ' -f1)
-    awk -v digest="$hash" -v path="${index#"$suite/"}" \
-        '$1 == digest && $3 == path { found=1 } END { exit !found }' "$work/Release"
-    blob=${index%/*}/by-hash/SHA256/$hash
-    mkdir -p "${blob%/*}"
-    cp "$index" "$blob"
-    echo "$blob" >> "$work/generation"
+for arch in amd64 all; do
+    for suffix in '' .gz .xz; do
+        index=$suite/main/binary-$arch/Packages$suffix
+        hash=$(sha256sum "$index")
+        hash=${hash%% *}
+        awk -v digest="$hash" -v path="${index#"$suite/"}" \
+            '$1 == digest && $3 == path { found=1 } END { exit !found }' "$work/Release"
+        blob=${index%/*}/by-hash/SHA256/$hash
+        mkdir -p "${blob%/*}"
+        cp "$index" "$blob"
+        echo "$blob" >> "$work/generation"
+    done
 done
 history=.by-hash-generations
 mkdir -p "$history"
 if ! cmp -s "$work/generation" "$history/current"; then
-    if [[ -f $history/previous ]]; then cp "$history/previous" "$history/oldest"; fi
-    if [[ -f $history/current ]]; then cp "$history/current" "$history/previous"; fi
+    if [ -f "$history/previous" ]; then cp "$history/previous" "$history/oldest"; fi
+    if [ -f "$history/current" ]; then cp "$history/current" "$history/previous"; fi
     cp "$work/generation" "$history/current"
 fi
 cat "$history"/* > "$work/keep"
-for blob in "$suite"/main/binary-{amd64,all}/by-hash/SHA256/*; do
+for blob in "$suite"/main/binary-amd64/by-hash/SHA256/* "$suite"/main/binary-all/by-hash/SHA256/*; do
     if ! grep -Fxq "$blob" "$work/keep"; then rm -- "$blob"; fi
 done
 cp "$work/Release" "$suite/Release"
 export GNUPGHOME="$work/gnupg"
 mkdir -m 700 "$GNUPGHOME"
 printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
-key=$(gpg --show-keys --with-colons "$source_dir/chonkos-archive-keyring.asc" | awk -F: '$1=="fpr" && !found {print $10; found=1}')
+gpg --show-keys --with-colons "$source_dir/chonkos-archive-keyring.asc" > "$work/keys"
+key=$(awk -F: '$1=="fpr" && !found {print $10; found=1}' "$work/keys")
 test -n "$key"
 gpg --batch --export "$key" > chonkos-archive-keyring.gpg
 cmp chonkos-archive-keyring.gpg "$source_dir/packages/chonkos-archive-keyring/usr/share/keyrings/chonkos.gpg"
 gpg --batch --armor --export "$key" > chonkos-archive-keyring.asc
-sign=(gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$key" --digest-algo SHA256)
-"${sign[@]}" --armor --detach-sign -o "$suite/Release.gpg" "$suite/Release"
-"${sign[@]}" --clearsign -o "$suite/InRelease" "$suite/Release"
+set -- gpg --batch --yes --pinentry-mode loopback --passphrase '' --local-user "$key" --digest-algo SHA256
+"$@" --armor --detach-sign -o "$suite/Release.gpg" "$suite/Release"
+"$@" --clearsign -o "$suite/InRelease" "$suite/Release"
 gpgv --keyring "$PWD/chonkos-archive-keyring.gpg" "$suite/InRelease"
-sha256sum pool/main/*.deb install.sh chonkos-archive-keyring.{deb,asc,gpg} metrics.json > SHA256SUMS
+sha256sum pool/main/*.deb install.sh chonkos-archive-keyring.deb chonkos-archive-keyring.asc chonkos-archive-keyring.gpg metrics.json > SHA256SUMS
