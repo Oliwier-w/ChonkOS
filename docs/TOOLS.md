@@ -5,9 +5,10 @@ User documentation for the commands in the `chonkos-tools` package.
 All five tools share these conventions.
 
 - Global flag `--json` prints machine-readable JSON on stdout instead of a table.
-- Exit code `0` indicates success. Operational failures return `1`. `nap stay` and `chonk try` return the child process's exit code.
-- Set `NO_COLOR` to disable terminal colors.
-- Errors are printed to stderr as a plain message (or as `{"error": "..."}` with `--json`).
+- Exit code `0` indicates success. `nap stay` and `chonk try` return the wrapped command's exit code when it runs.
+- Set `NO_COLOR` to disable terminal escape sequences.
+- Plain usage errors go to stderr and exit with code `2`. Operational errors exit with code `1`.
+- When `--json` is present, usage and operational errors print a single object to stdout with `schema_version` set to `1`, a UTC RFC 3339 `timestamp`, and an `error` string. These errors exit with code `1`. `whisker drift` retains exit code `2` when it detects drift.
 
 ## chonk
 
@@ -17,9 +18,25 @@ System maintenance for ChonkOS.
 chonk [--json] <command>
 ```
 
+### chonk init [--force]
+
+Creates the user configuration layout under `~/.config/chonkos/` (`generated/`, `overrides/{sway,waybar,foot,fuzzel,mako,tmux}/`) and a default `chonk.toml`, then applies the theme. Without `--force`, an existing `chonk.toml` is never overwritten. `--force` resets the configuration but keeps hand-written overrides.
+
+```
+chonk init
+chonk init --force
+chonk --json init
+```
+
+With `--json` (same shape as `chonk apply`):
+
+```json
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","dry_run":false,"files":["/home/user/.config/chonkos/generated/sway-colors.conf"],"warnings":[]}
+```
+
 ### chonk doctor
 
-Checks the ChonkOS release ID, Debian origin and `ID_LIKE`, the sysctl drop-in, APT sources, keyring, active `/dev/zram0` swap, root disk usage, and failed systemd units. The keyring is accepted at `/usr/share/keyrings/chonkos.gpg` or `/usr/share/keyrings/chonkos-archive-keyring.gpg`. Reports a warning when both UFW and nftables are active. The report timestamp is UTC.
+Checks the ChonkOS release ID, Debian origin and `ID_LIKE`, the sysctl drop-in, APT sources, keyring, active `/dev/zram0` swap, root disk usage, failed systemd units, SSH state, pending firewall shield changes, a conflicting display-manager alias, the ZRAM swap configuration source, and the NVIDIA driver against the Sway requirement. The keyring is accepted at `/usr/share/keyrings/chonkos.gpg` or `/usr/share/keyrings/chonkos-archive-keyring.gpg`. The report timestamp is UTC.
 
 ```
 chonk doctor
@@ -31,7 +48,7 @@ Exit code is `1` if any check fails (missing os-release ID, sources, keyring, or
 With `--json`:
 
 ```json
-{"chonkos":true,"chonkos-system":"ok","apt_sources":true,"keyring":true,"dpkg_parent_debian":true,"id_like_debian":true,"zram_active":true,"root_used_percent":42,"disk_warning":false,"failed_units":"","firewall_warning":null,"timestamp":"2026-01-01T12:00:00Z"}
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","display_manager_conflict":null,"zram0_active":true,"zramswap_config":{"source":"/etc/chonkos/zramswap","settings":null,"chonkos":null,"default":null},"ssh_active":true,"shield_pending":false,"chonk_toml":"ok","nvidia_driver":"ok","chonkos":true,"chonkos-system":"ok","apt_sources":true,"keyring":true,"dpkg_parent_debian":true,"id_like_debian":true,"zram_active":true,"root_used_percent":42,"disk_warning":false,"failed_units":""}
 ```
 
 ### chonk update [--yes]
@@ -100,13 +117,14 @@ With `--json`:
 {"dry_run":false,"files":["/home/user/.config/chonkos/generated/sway-colors.conf"],"warnings":[]}
 ```
 
-### chonk mode <desktop|homelab|status> [--dark] [--dry-run]
+### chonk mode <desktop|homelab|status> [--dark] [--force-dive] [--dry-run]
 
-Chameleon Mode. `desktop` sets `graphical.target`, enables `greetd.service` (requires `chonkos-desktop`), and disables the TTY dashboard. `homelab` sets `multi-user.target`, enables `chonkos-tty-dash@tty1.service`, disables greetd, sets the lid action to ignore, and enables the battery guard and `nap dive` when a battery is present; `--dark` also runs `nap dark on`. `status` reports the saved mode, default target, and whether greetd and the dashboard are active. Changes require root. `--dry-run` prints the planned steps without applying them.
+Chameleon Mode. `desktop` sets `graphical.target`, enables `greetd.service` (requires `chonkos-desktop`), disables the TTY dashboard, and releases mode-armed UPS policies (`nap dive disable` only removes mode-armed configurations). `homelab` sets `multi-user.target`, enables `chonkos-tty-dash@tty1.service`, disables greetd and any foreign display-manager alias, sets the lid action to ignore, and enables the battery guard and `nap dive` when a battery is present; `--force-dive` arms the UPS policy even without a detected battery, and `--dark` also runs `nap dark on`. `status` reports the saved mode, default target, whether greetd and the dashboard are active, whether the UPS policy is armed, and a `drift` flag when the saved mode disagrees with the live target/units. Changes require root and re-exec through a transient `chonkos-mode-switch` systemd worker so the login session can survive the target switch. `--dry-run` prints the planned steps without applying them.
 
 ```
 sudo chonk mode desktop
 sudo chonk mode homelab --dark
+sudo chonk mode homelab --force-dive
 chonk mode status
 chonk --json mode homelab --dry-run
 ```
@@ -114,13 +132,13 @@ chonk --json mode homelab --dry-run
 With `--json`:
 
 ```json
-{"mode":"homelab","dry_run":true,"steps":[["systemctl","set-default","multi-user.target"],["systemctl","enable","--now","chonkos-tty-dash@tty1.service"]]}
+{"mode":"homelab","dry_run":true,"steps":[["systemctl","set-default","multi-user.target"],["systemctl","enable","chonkos-tty-dash@tty1.service"]]}
 ```
 
 `chonk mode status --json`:
 
 ```json
-{"mode":"homelab","default_target":"multi-user.target","greetd_active":false,"dashboard_active":true}
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","mode":"homelab","default_target":"multi-user.target","greetd_active":false,"dashboard_active":true,"ups_armed":true,"drift":false}
 ```
 
 ### chonk mood [--waybar]
@@ -151,7 +169,7 @@ chonk --json card
 With `--json` (includes `schema_version: 1` and an RFC 3339 UTC timestamp):
 
 ```json
-{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","version":"ChonkOS 0.4.0 (Debian 13 trixie)","kernel":"6.12.0","uptime_seconds":3600,"zram":{"original_bytes":1048576,"compressed_bytes":524288,"ratio":2.0},"listeners":{"wildcard":["0.0.0.0:22"],"loopback":["127.0.0.1:631"]},"latest_seal":{"id":"20260101-110000-before-upgrade","message":"before upgrade"}}
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","version":"ChonkOS 0.6.0 (Debian 13 trixie)","kernel":"6.12.0","uptime_seconds":3600,"zram":{"original_bytes":1048576,"compressed_bytes":524288,"ratio":2.0},"listeners":{"wildcard":["0.0.0.0:22"],"loopback":["127.0.0.1:631"]},"latest_seal":{"id":"20260101-110000-before-upgrade","message":"before upgrade"}}
 ```
 
 ### chonk try [--label NAME] -- COMMAND [ARG...]
@@ -225,6 +243,22 @@ Installed packages by installed size (`dpkg-query -W -f='${Installed-Size}\t${Pa
 ```
 scale pkg
 scale pkg --top 30
+```
+
+### scale pkg --weight [--limit N]
+
+Ranks installed packages by weight read from `/var/lib/dpkg/status`: each installed architecture record counts its `Installed-Size` in bytes, and each row carries `essential`, `priority`, and `depends_count` (alternatives in a direct dependency group count once). The total installed footprint is reported before limiting rows; `--limit 0` lists all packages. `--limit` requires `--weight` and conflicts with `--top`.
+
+```
+scale pkg --weight
+scale pkg --weight --limit 20
+scale --json pkg --weight --limit 0
+```
+
+With `--json`:
+
+```json
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","total_installed_bytes":1073741824,"packages":[{"package":"systemd","installed_bytes":8388608,"essential":true,"priority":"required","depends_count":12}]}
 ```
 
 ### scale dir [path] [--top N]
@@ -320,7 +354,7 @@ With `--json`:
 
 ### nap dive enable [--threshold 10..50] [--services a.service,b.service] | disable | status
 
-Configures battery-triggered UPS shutdown and persists it under `/var/lib/chonkos/`; `enable` also creates `/var/lib/chonkos/nap-dive.enabled`, which arms the udev-triggered `chonkos-nap-dive.service`. Default threshold is 20 %.
+Configures battery-triggered UPS shutdown and persists it under `/var/lib/chonkos/`; `enable` also creates `/var/lib/chonkos/nap-dive.enabled`, which arms the udev-triggered `chonkos-nap-dive.service`. Default threshold is 20 %. The stored configuration records a `mode_armed` flag: when armed through `chonk mode homelab` the policy is mode-owned, and `chonk mode desktop` then disarms only mode-owned policies, leaving manually armed ones intact.
 
 ```
 sudo nap dive enable --threshold 20 --services docker.service
@@ -331,7 +365,7 @@ nap dive status
 With `--json`:
 
 ```json
-{"status":"enabled","config":{"threshold_percent":20,"services":["docker.service"]}}
+{"status":"enabled","config":{"mode_armed":false,"threshold_percent":20,"services":["docker.service"]}}
 ```
 
 ### nap dive --event [--dry-run]
@@ -351,10 +385,56 @@ With `--json`:
 
 ## whisker
 
-Socket, network and port inspection.
+Socket, network, firewall and port inspection.
 
 ```
 whisker [--json] <command>
+```
+
+### whisker shield apply [--file PATH] --confirm DURATION
+
+Applies an nftables ruleset (default `/usr/share/chonkos/nftables/default.nft`) with a dead-man's switch. DURATION is 15 s to 10 m (`60s`, `5m`, ...). The ruleset and a rollback snapshot of the current ruleset (`/var/lib/chonkos/shield-backup.nft`) are validated first, a transient `systemd-run` timer (`chonkos-shield-rollback-<pid>.timer`) is armed before applying, and the pending state is stored in `/var/lib/chonkos/shield-pending.json`. If the deadline passes without confirmation, the timer runs the hidden `whisker shield rollback <token>` subcommand, which restores the snapshot. Requires root; a second apply is refused while a change is pending.
+
+```
+sudo whisker shield apply --confirm 60s
+sudo whisker shield apply --file /root/custom.nft --confirm 5m
+sudo whisker --json shield apply --confirm 60s
+```
+
+With `--json`:
+
+```json
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","deadline":"2026-01-01T12:01:00Z","target":"/usr/share/chonkos/nftables/default.nft","backup":"/var/lib/chonkos/shield-backup.nft","token":"2026-01-01T12:00:00Z","unit":"chonkos-shield-rollback-1234"}
+```
+
+### whisker shield confirm
+
+Keeps the pending ruleset: removes the pending state and stops the rollback timer. Requires root.
+
+```
+sudo whisker shield confirm
+whisker --json shield confirm
+```
+
+With `--json`:
+
+```json
+{"schema_version":1,"timestamp":"2026-01-01T12:00:30Z","confirmed":true,"timer_stopped":true}
+```
+
+### whisker shield status
+
+Reports the pending change and its deadline; `"pending"` is `null` when nothing is pending. Does not require root.
+
+```
+whisker shield status
+whisker --json shield status
+```
+
+With `--json`:
+
+```json
+{"schema_version":1,"timestamp":"2026-01-01T12:00:00Z","pending":{"deadline":"2026-01-01T12:01:00Z","target":"/usr/share/chonkos/nftables/default.nft","backup":"/var/lib/chonkos/shield-backup.nft","token":"2026-01-01T12:00:00Z","unit":"chonkos-shield-rollback-1234"}}
 ```
 
 ### whisker ports [--all]
@@ -362,7 +442,7 @@ whisker [--json] <command>
 Lists listening sockets (TCP state `0A`, UDP state `07`) parsed from `/proc/net/tcp`, `/proc/net/tcp6`, `/proc/net/udp`, `/proc/net/udp6`, with the owning PID and process name resolved via `/proc/<pid>/fd`. Each row is tagged `exposed` (unspecified address), `local` (loopback) or `interface`. `--all` includes sockets in other states. Without `--json` a table is printed; with `--json`:
 
 ```json
-{"sockets":[{"protocol":"tcp","address":"0.0.0.0:8080","state":"0A","exposure":"exposed","pid":1234,"process":"python3"}]}
+{"sockets":[{"protocol":"tcp","address":"0.0.0.0:8080","state":"0A","exposure":"exposed","pid":1234,"process":"nginx"}]}
 ```
 
 When some processes are hidden due to permissions, a `"hint": "Use sudo to see hidden processes."` key is added.
@@ -468,7 +548,7 @@ whisker --json drift
 With `--json`:
 
 ```json
-{"status":"drift","changes":[{"severity":"CRITICAL","reason":"new_exposed_port","entry":{"proto":"tcp","bind_addr":"0.0.0.0","port":8080,"scope":"exposed","exe_path":"/usr/bin/python3"}}]}
+{"status":"drift","changes":[{"severity":"CRITICAL","reason":"new_exposed_port","entry":{"proto":"tcp","bind_addr":"0.0.0.0","port":8080,"scope":"exposed","exe_path":"/usr/sbin/nginx"}}]}
 ```
 
 ## seal

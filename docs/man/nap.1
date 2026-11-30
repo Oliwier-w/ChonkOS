@@ -71,11 +71,15 @@ Show current panel, console and drop-in state.
 Configure battery-triggered UPS shutdown, persisted under /var/lib/chonkos/;
 also creates /var/lib/chonkos/nap-dive.enabled, which arms the
 udev-triggered chonkos-nap-dive.service. Default threshold 20. Requires
-root. With \fB\-\-json\fR prints
-{"status":"enabled","config":{"threshold_percent":20,"services":[...]}}.
+root. The stored configuration records a mode_armed flag: a policy armed via
+\fBchonk mode homelab\fR is mode-owned, and the \fBchonk mode desktop\fR
+disarm removes only mode-owned policies, leaving manually armed ones intact.
+With \fB\-\-json\fR prints
+{"status":"enabled","config":{"mode_armed":false,"threshold_percent":20,"services":[...]}}.
 .TP
 .BR dive " disable"
-Remove the UPS configuration and the enabled marker. Requires root.
+Remove the UPS configuration and the enabled marker (mode-owned only when
+invoked through \fBchonk mode\fR). Requires root.
 .TP
 .BR dive " status"
 Report the UPS configuration.

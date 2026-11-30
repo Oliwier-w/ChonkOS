@@ -41,43 +41,31 @@ pub fn run(label: Option<String>, args: Vec<OsString>, machine: bool) -> Result<
     if machine {
         child.stdout(Stdio::from(std::io::stderr()));
     }
-    let status = child.status();
-    let diff = seal(&["--json", "diff", id]);
-    let code = match &status {
-        Ok(status) => status.code().unwrap_or({
-            #[cfg(unix)]
-            {
-                use std::os::unix::process::ExitStatusExt;
-                128 + status.signal().unwrap_or(0)
-            }
-            #[cfg(not(unix))]
-            {
-                1
-            }
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 127,
-        Err(_) => 126,
-    };
-    let (diff, diff_error) = match diff {
-        Ok(v) => (Some(v), None),
-        Err(e) => (None, Some(format!("{e:#}"))),
-    };
+    let status = child
+        .status()
+        .with_context(|| format!("Running {} after snapshot {id}", args[0].to_string_lossy()))?;
+    let code = status.code().unwrap_or({
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::ExitStatusExt;
+            128 + status.signal().unwrap_or(0)
+        }
+        #[cfg(not(unix))]
+        {
+            1
+        }
+    });
+    let diff = seal(&["--json", "diff", id]).with_context(|| {
+        format!("Reading changes for snapshot {id}. Preview restore: {restore}")
+    })?;
     if !machine {
-        if let Some(v) = &diff {
-            chonk_lib::report(Ok((v.clone(), 0)), false);
-        }
-        if let Some(e) = &diff_error {
-            eprintln!("seal diff: {e}");
-        }
-        if let Err(e) = &status {
-            eprintln!("{}: {e}", args[0].to_string_lossy());
-        }
+        chonk_lib::report(&diff, false);
         eprintln!("Preview restore: {restore}");
     }
     Ok((
         json!({
-            "id":id, "timestamp":timestamp, "exit_code":code, "diff":diff, "diff_error":diff_error,
-            "command_error":status.err().map(|e| e.to_string()), "restore":restore
+            "id":id, "timestamp":timestamp, "exit_code":code, "diff":diff, "diff_error":null,
+            "command_error":null, "restore":restore
         }),
         code,
     ))

@@ -47,9 +47,29 @@
 
 - Ships `/etc/sysctl.d/90-chonkos.conf` (swappiness, page-cluster, vfs cache pressure, dirty ratios) and `/etc/tlp.d/90-chonkos.conf` (governors, Wi-Fi power, runtime PM).
 - ZRAM is provided by `zram-tools`: the package ships `etc/chonkos/zramswap` (zstd, 50 %, priority 100) and a `zramswap.service.d` drop-in that bind-mounts it read-only over `/etc/default/zramswap`. The distribution conffile is therefore never modified and nothing has to be restored on purge.
-- The base firewall ships as `/usr/share/chonkos/nftables/default.nft` (table `inet chonkos_filter`, default-drop input chain) and ends with `include "/etc/nftables.d/*.nft"`. `whisker lease add` inserts ports into the native `flags timeout` sets `chonkos_leases_tcp` / `chonkos_leases_udp`; the kernel expires the entries by itself, so leases fail closed on reboot. `install.sh --with-firewall` still installs UFW; `chonk doctor` warns when both UFW and nftables are active. `postinst` never enables `nftables.service`.
+- The base firewall ships as `/usr/share/chonkos/nftables/default.nft` (table `inet chonkos_filter`, default-drop input chain) and ends with `include "/etc/nftables.d/*.nft"`. `whisker lease add` inserts ports into the native `flags timeout` sets `chonkos_leases_tcp` / `chonkos_leases_udp`; the kernel expires the entries by itself, so leases fail closed on reboot. The installer can enable this policy after checking SSH listeners and validating the rules. The packaged `/etc/nftables.d/10-admin-ssh.nft` conffile permits TCP port 22. `postinst` never enables `nftables.service`.
 - Battery (UPS) events reach userspace via udev: `90-chonkos-dive.rules` reacts to `power_supply` `change` events by setting `SYSTEMD_WANTS=chonkos-nap-dive.service` (never `RUN+=`). The oneshot runs `/usr/bin/nap dive --event` only while `/var/lib/chonkos/nap-dive.enabled` exists. `postinst` reloads udev rules with `udevadm control --reload-rules` only when systemd is running.
 - `postinst` applies sysctls (`sysctl --system`) and enables/restarts `tlp.service` and `zramswap.service` when systemd is running; a failing unit produces a warning instead of aborting the configure step.
+
+## Firewall shield dead-man's switch (whisker shield)
+
+`whisker shield apply --confirm DURATION` (DURATION 15 s to 10 m) applies an nftables ruleset (default `/usr/share/chonkos/nftables/default.nft`) with a dead-man's switch so a lost SSH session cannot strand the host:
+
+1. The ruleset is validated (`nft -c -f`), then the current ruleset is snapshotted to `/var/lib/chonkos/shield-backup.nft` as `flush ruleset\n<rules>` and the snapshot itself is validated.
+2. A pending state file (`/var/lib/chonkos/shield-pending.json`, holding the deadline, target, backup path, token and timer unit name) is written, and only then a transient oneshot timer is armed via `systemd-run --unit chonkos-shield-rollback-<pid> --on-active <DURATION>s --timer-property=AccuracySec=1s -- whisker shield rollback <token>`. Arming before applying guarantees the rollback exists even if the connection drops during `nft -f`.
+3. The ruleset is applied. If applying fails, the backup is restored immediately.
+4. `whisker shield confirm` removes the pending state and stops the timer, keeping the new policy. If the deadline passes unconfirmed, the timer runs `whisker shield rollback <token>`, which restores the backup (`nft -f shield-backup.nft`) only when the token matches, and removes the pending state. `whisker shield status` reports the pending deadline without requiring root. A lock file (`shield.lock`) serializes apply/confirm/rollback, and a second apply is refused while a change is pending.
+
+## Chameleon Mode state and session separation (chonk mode)
+
+- The saved mode lives in `/var/lib/chonkos/mode` (state), while the live system state is the systemd default target plus the active units. `chonk mode status` reports both and sets `drift: true` when they disagree (saved mode vs. default target, greetd, dashboard); it also reports `ups_armed` from the presence of `/var/lib/chonkos/nap-dive.enabled`.
+- A mode switch re-executes itself as a transient `systemd-run --wait --pipe --unit chonkos-mode-switch` worker (`CHONKOS_MODE_WORKER=1`), because switching targets can terminate the invoking login session. The outer call only reports `{"mode":...,"dry_run":false}` and surfaces the worker's error with a pointer to `journalctl -u chonkos-mode-switch`.
+- Display-manager conflict handling: `/etc/systemd/system/display-manager.service` is a symlink alias; `chonk mode` resolves it and disables any unit other than `greetd.service` (`--now`) before enabling greetd in desktop mode or disabling it in homelab mode, so a foreign display manager never fights greetd. `chonk doctor` surfaces the same conflict as `display_manager_conflict`.
+- Homelab mode arms `nap dive` (UPS policy) when a battery is present or with `--force-dive`; desktop mode disables it.
+
+## Mode-scoped vs user-scoped nap dive arming
+
+The dive configuration `/var/lib/chonkos/nap-dive.enabled` records a `mode_armed` flag. When `chonk mode homelab` arms the policy it sets `CHONKOS_MODE_DIVE=1` for the `nap dive enable` step, marking the configuration mode-owned. `chonk mode desktop` runs `nap dive disable` the same way, and that disable only removes mode-armed configurations: a policy armed manually with `sudo nap dive enable` (`mode_armed: false`) survives a switch to desktop mode, while a mode-armed one is removed. Re-running a mode-scoped enable when already armed is a no-op (`{"status":"enabled"}` without rewriting the file).
 
 ## Shell environment (chonkos-shell)
 
@@ -93,11 +113,11 @@ The wrappers in `/usr/libexec/chonkos/` assemble runtime configs from these laye
 ## Installer
 
 - `scripts/install.sh` is copied to the repository root and served on GitHub Pages as `https://oliwier-w.github.io/ChonkOS/install.sh`.
-- It installs the keyring to `/usr/share/keyrings/chonkos.gpg`, writes a sources file byte-identical to the `chonkos-archive-keyring` conffile, installs `chonkos-core` (which depends on the keyring package), and runs `chonk doctor`. `--dry-run` prints the planned actions without changes; `--with-firewall` (alias `--with-ufw`) additionally installs UFW and enables it, allowing the ports reported by `sshd -T` and the tailscale0 interface.
+- It checks the repository key, atomically publishes changed bootstrap files, and restores their prior contents and permissions if APT fails. It installs `chonkos-core` and runs `chonk doctor`. `--dry-run` previews the steps. `--with-firewall` installs nftables and enables the validated policy on a live systemd host after checking SSH and the existing firewall configuration.
 
 ## Version SSOT (tools/xtask)
 
-- The workspace version `0.4.0` in `tools/Cargo.toml` is the single source of truth (SSOT) for all five binaries and the Debian package versions.
+- The workspace version `0.6.0` in `tools/Cargo.toml` is the single source of truth (SSOT) for all five binaries and the Debian package versions.
 - `cargo run -p xtask` reads that version and propagates it to generated artifacts (completions, packaging metadata), so the version is bumped in exactly one place.
 
 ## Tools and musl DNS limitation

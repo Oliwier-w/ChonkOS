@@ -1,0 +1,1 @@
+add rule inet chonkos_filter input tcp dport 22 accept

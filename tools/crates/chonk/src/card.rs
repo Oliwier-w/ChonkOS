@@ -58,13 +58,14 @@ pub fn collect() -> anyhow::Result<Value> {
         {
             return None;
         }
-        let manifest: Value = serde_json::from_str(&read(p.join("manifest.json"))?).ok()?;
+        let manifest: Value =
+            serde_json::from_slice(read(p.join("manifest.json"))?.as_bytes()).ok()?;
         (manifest["id"].as_str()? == p.file_name()?.to_str()?)
             .then(|| json!({"id":manifest["id"],"message":manifest["message"]}))
     });
     Ok(json!({
         "schema_version":1, "timestamp":chonk_lib::utc_now()?, "version":version,
-        "kernel":read("/proc/sys/kernel/osrelease"), "uptime_seconds":uptime,
+        "profile":read("/var/lib/chonkos/profile"),"kernel":read("/proc/sys/kernel/osrelease"), "uptime_seconds":uptime,
         "pss_bytes":(samples > 0).then_some(pss), "pss_processes":samples, "zram":zram,
         "boot":boot, "load_average":load, "batteries":batteries,
         "max_temperature_c":metrics::temperatures().reduce(f64::max),
@@ -139,6 +140,7 @@ pub fn render(v: &Value, plain: bool) {
         ),
         ("Memory", format!("PSS {pss} · ZRAM {zram}")),
         ("Boot", boot),
+        ("Profile", show(&v["profile"])),
         (
             "Power",
             if power.is_empty() {

@@ -11,6 +11,10 @@ pub(super) struct Cli {
 #[derive(Subcommand)]
 pub(super) enum Cmd {
     Doctor,
+    Init {
+        #[arg(long)]
+        force: bool,
+    },
     Apply {
         #[arg(long)]
         config: Option<std::path::PathBuf>,
@@ -20,6 +24,8 @@ pub(super) enum Cmd {
     Mode {
         #[arg(value_parser=["desktop","homelab","status"])]
         name: String,
+        #[arg(long)]
+        force_dive: bool,
         #[arg(long)]
         dark: bool,
         #[arg(long)]

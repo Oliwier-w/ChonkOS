@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+for manager in thunar pcmanfm nemo nautilus dolphin; do
+    if command -v "$manager" >/dev/null 2>&1; then
+        exec "$manager" .
+    fi
+done
+
+# Expand SHELL inside the terminal.
+# shellcheck disable=SC2016
+exec "$@" -e sh -lc 'ls -la; exec "${SHELL:-/bin/sh}"'

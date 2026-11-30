@@ -1,4 +1,4 @@
-.TH SCALE 1 "2025" "ChonkOS" "User Commands"
+.TH SCALE 1 "2026" "ChonkOS" "User Commands"
 .SH NAME
 scale \- resource and size inspection
 .SH SYNOPSIS
@@ -27,6 +27,13 @@ Boot time per unit from systemd-analyze blame. Default N=10. JSON unit: ms.
 Installed packages by installed size, tagged [manual] or [auto] per
 apt-mark showmanual. Default N=15. JSON unit: bytes.
 .TP
+.BR pkg " \fB\-\-weight\fR [\fB\-\-limit\fR N]"
+Rank installed packages by weight from /var/lib/dpkg/status: each installed
+architecture record counts Installed-Size in bytes plus essential, priority
+and depends_count (alternatives in a direct dependency group count once).
+Prints the total installed footprint before limiting rows; N=0 lists all.
+\fB\-\-limit\fR requires \fB\-\-weight\fR and conflicts with \fB\-\-top\fR.
+.TP
 .BR dir " [\fIpath\fR] [\fB\-\-top\fR N]"
 Sizes of immediate subdirectories of \fIpath\fR (default .). Refuses /proc,
 /sys, /dev. Default N=15. JSON unit: bytes.
@@ -37,6 +44,10 @@ scale ram --top 20
 scale --json boot
 .TP
 scale pkg --top 30
+.TP
+scale pkg --weight --limit 20
+.TP
+scale --json pkg --weight --limit 0
 .TP
 scale dir /var/log
 .SH SEE ALSO

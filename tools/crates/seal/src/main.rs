@@ -1,5 +1,4 @@
 use anyhow::{anyhow, ensure, Context, Result};
-use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -458,7 +457,7 @@ fn run(cli: Cli) -> Result<Value> {
                 chonk_lib::table(&table);
                 return Ok(Value::Null);
             }
-            Ok(json!(rows))
+            Ok(json!({"snapshots":rows}))
         }
         Cmd::Diff { id } => {
             let m = match id {
@@ -500,22 +499,30 @@ fn run(cli: Cli) -> Result<Value> {
                 checked(&p)?;
                 let mut f = NamedTempFile::new_in(std::path::absolute(&p)?.parent().unwrap())?;
                 serde_json::to_writer(&mut f, &v)?;
-                f.persist(p)?;
+                f.persist(&p)?;
+                if cli.json {
+                    return Ok(json!({"file":p}));
+                }
             } else {
-                println!("{v}")
+                if cli.json {
+                    chonk_lib::report_versioned(v, true, 0)?;
+                } else {
+                    println!("{v}");
+                }
             }
             Ok(Value::Null)
         }
     }
 }
-fn main() {
-    let cli = Cli::parse();
-    let machine = cli.json;
-    let result = run(cli);
-    if matches!(result, Ok(Value::Null)) {
-        return;
-    }
-    std::process::exit(chonk_lib::report(result.map(|v| (v, 0)), machine))
+fn main() -> std::process::ExitCode {
+    chonk_lib::run_cli(|cli: Cli, _| {
+        let machine = cli.json;
+        let value = run(cli)?;
+        if !value.is_null() {
+            chonk_lib::report_versioned(value, machine, 0)?;
+        }
+        Ok(0)
+    })
 }
 #[cfg(test)]
 mod tests {

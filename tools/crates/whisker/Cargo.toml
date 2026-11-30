@@ -15,5 +15,6 @@ chonk-lib = { path = "../chonk-lib" }
 libc = "0.2"
 
 [dev-dependencies]
+time = { version = "0.3", features = ["parsing"] }
 tempfile.workspace = true
 

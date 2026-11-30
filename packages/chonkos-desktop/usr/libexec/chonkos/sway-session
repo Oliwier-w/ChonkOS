@@ -17,8 +17,7 @@ if [ -f "$session_env" ]; then
     . "$session_env"
 fi
 
-# NVIDIA driver series 550 and older cannot run Sway (missing GBM support).
-# Refuse to launch into a black screen unless explicitly opted in.
+# Require an explicit opt-in for NVIDIA 550 and older to avoid a black screen.
 if [ -r /proc/driver/nvidia/version ]; then
     if [ "${CHONKOS_NVIDIA_EXPERIMENTAL:-}" = "1" ]; then
         # Explicit opt-in: try the Vulkan renderer anyway.
@@ -34,7 +33,7 @@ if [ -r /proc/driver/nvidia/version ]; then
             echo "chonkos-desktop: the NVIDIA driver ${version:-unknown} is too old for Sway." >&2
             echo "chonkos-desktop: install the X11 fallback with 'sudo apt install chonkos-desktop-x11'," >&2
             echo "chonkos-desktop: or set CHONKOS_NVIDIA_EXPERIMENTAL=1 to try Sway anyway." >&2
-            exit 0
+            exit 1
         fi
     fi
 fi

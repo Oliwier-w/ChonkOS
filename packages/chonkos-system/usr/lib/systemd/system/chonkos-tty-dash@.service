@@ -2,6 +2,7 @@
 Description=ChonkOS Homelab Status Dashboard on %I
 After=systemd-user-sessions.service network-online.target
 Conflicts=getty@%i.service greetd.service
+ConditionFileIsExecutable=/usr/bin/chonk
 
 [Service]
 Type=simple

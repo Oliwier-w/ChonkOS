@@ -16,14 +16,15 @@ jobs:
   packages:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable upstream ref
         with:
+          toolchain: '1.100.0'
           components: clippy
           targets: x86_64-unknown-linux-musl
       - name: Check Rust and install packaging tools
         run: |
-          dpkg --compare-versions "$(rustc -V | cut -d' ' -f2)" ge 1.93.0
+          test "$(rustc -V | cut -d' ' -f2)" = 1.100.0
           sudo apt-get update
           sudo apt-get install -y musl-tools shellcheck
       - name: ShellCheck
@@ -41,9 +42,17 @@ jobs:
           cargo build --locked --workspace --exclude xtask --release --target x86_64-unknown-linux-musl
       - name: Enforce size budget and stage packages
         run: |
+          bin_dir=tools/target/x86_64-unknown-linux-musl/release
+          for tool in chonk scale nap whisker seal; do
+            size=$(stat -c '%s' "$bin_dir/$tool")
+            if (( size > 1048576 )); then
+              echo "$tool exceeds the 1048576-byte cap ($size bytes)" >&2
+              exit 1
+            fi
+          done
           stage=$(mktemp -d)
           cargo run --locked --manifest-path tools/Cargo.toml -p xtask -- stage-packages \
-            --out "$stage" --bin-dir tools/target/x86_64-unknown-linux-musl/release
+            --out "$stage" --bin-dir "$bin_dir"
           mkdir build
           cp "$stage/metrics.json" build/
           echo "PACKAGE_STAGE=$stage" >> "$GITHUB_ENV"
@@ -62,12 +71,17 @@ jobs:
               lintian --fail-on error /build/*.deb
             '
       - name: Debian 13 core purity
-        run: docker run --rm --cap-add=NET_ADMIN -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" debian:trixie-slim bash /scripts/test-install.sh core
+        run: docker run --rm --cap-add=NET_ADMIN -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" debian:trixie-slim sh /scripts/test-install.sh core
       - name: Debian 13 desktop installation and purge
-        run: docker run --rm -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" debian:trixie-slim bash /scripts/test-install.sh desktop
+        run: docker run --rm -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" debian:trixie-slim sh /scripts/test-install.sh desktop
       - name: Debian 13 X11 fallback dependency resolution
-        run: docker run --rm -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" debian:trixie-slim bash /scripts/test-install.sh x11
-      - uses: actions/upload-artifact@v4
+        run: docker run --rm -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" debian:trixie-slim sh /scripts/test-install.sh x11
+      - name: Debian 13 upgrade from 0.5.1 to 0.6.0
+        run: |
+          docker run --rm -v "$PWD/build:/debs:ro" -v "$PWD/.github/scripts:/scripts:ro" \
+            -v "$PWD/packages/chonkos-archive-keyring/usr/share/keyrings/chonkos.gpg:/chonkos.gpg:ro" \
+            debian:trixie-slim sh /scripts/test-install.sh upgrade
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: checked-packages
           path: build/

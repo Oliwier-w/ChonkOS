@@ -84,10 +84,12 @@ pub fn tty(v: &Value) {
     let field = |p: &str| read(p).unwrap_or_else(|| "unknown".into());
     let ips = output("ip", &["-j", "-4", "addr", "show", "scope", "global"])
         .ok()
-        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
-        .unwrap_or_default();
+        .and_then(|s| serde_json::from_slice::<Value>(s.as_bytes()).ok());
     let address = |tailscale: bool| {
-        ips.iter()
+        ips.as_ref()
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
             .filter(|i| (i["ifname"] == "tailscale0") == tailscale)
             .find_map(|i| i["addr_info"][0]["local"].as_str())
             .unwrap_or("unavailable")
@@ -131,7 +133,10 @@ pub fn tty(v: &Value) {
         format!("Mode       {}", field("/var/lib/chonkos/mode")),
         format!("Profile    {}", field("/var/lib/chonkos/profile")),
     ]);
-    let mut screen = String::from("\x1b[2J\x1b[H");
+    let mut screen = String::new();
+    if !chonk_lib::no_color() {
+        screen.push_str("\x1b[2J\x1b[H");
+    }
     for row in 0..24 {
         let footer = format!("Press Ctrl+Alt+F2 for login | {ssh}");
         let line = if row == 23 {

@@ -1,11 +1,11 @@
 use anyhow::{ensure, Result};
-use clap::Parser;
 use serde_json::{json, Value};
 use std::{
     net::{TcpStream, ToSocketAddrs},
     time::{Duration, Instant},
 };
 mod cli;
+mod shield;
 use cli::{Cli, Cmd};
 #[cfg(any(test, target_os = "linux"))]
 mod lease;
@@ -205,7 +205,38 @@ mod linux {
         Ok(v)
     }
     pub fn net() -> Result<Value> {
-        let interfaces=chonk_lib::output("ip",&["-j","addr","show","up"]).ok().and_then(|s|serde_json::from_str::<Vec<Value>>(&s).ok()).map(|items|items.into_iter().map(|i|json!({"name":i["ifname"],"addresses":i["addr_info"].as_array().into_iter().flatten().map(|a|&a["local"]).collect::<Vec<_>>()})).collect::<Vec<_>>()).unwrap_or_else(||fs::read_dir("/sys/class/net").into_iter().flatten().flatten().filter(|e|fs::read_to_string(e.path().join("operstate")).is_ok_and(|s|matches!(s.trim(),"up"|"unknown"))).map(|e|json!({"name":e.file_name().to_string_lossy()})).collect());
+        let interfaces = chonk_lib::output("ip", &["-j", "addr", "show", "up"])
+            .ok()
+            .and_then(|s| serde_json::from_slice::<Value>(s.as_bytes()).ok())
+            .and_then(|items| {
+                Some(
+                    items
+                        .as_array()?
+                        .iter()
+                        .map(|i| {
+                            let addresses: Vec<_> = i["addr_info"]
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .map(|a| &a["local"])
+                                .collect();
+                            json!({"name":i["ifname"],"addresses":addresses})
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            })
+            .unwrap_or_else(|| {
+                fs::read_dir("/sys/class/net")
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter(|e| {
+                        fs::read_to_string(e.path().join("operstate"))
+                            .is_ok_and(|s| matches!(s.trim(), "up" | "unknown"))
+                    })
+                    .map(|e| json!({"name":e.file_name().to_string_lossy()}))
+                    .collect()
+            });
         let dns = fs::read_to_string("/etc/resolv.conf")?
             .lines()
             .filter_map(|l| {
@@ -263,6 +294,7 @@ fn resolve(name: &str, address: impl ToSocketAddrs) -> Result<Vec<std::net::Sock
 
 fn run(cli: Cli) -> Result<(Value, i32)> {
     match cli.cmd {
+        Cmd::Shield { command } => Ok((shield::run(command)?, 0)),
         #[cfg(target_os = "linux")]
         Cmd::Lease { command } => {
             Ok((lease::run(std::path::Path::new("/"), command, cli.json)?, 0))
@@ -345,33 +377,26 @@ fn run(cli: Cli) -> Result<(Value, i32)> {
         _ => anyhow::bail!("this command requires Linux"),
     }
 }
-fn main() {
-    let cli = Cli::try_parse().unwrap_or_else(|error| {
-        if error.use_stderr()
-            && std::env::args_os()
-                .take_while(|arg| arg != "--")
-                .any(|arg| arg == "--json")
-        {
-            let result = Err(anyhow::anyhow!("{}", error.render()));
-            std::process::exit(chonk_lib::report_versioned(result, true));
+fn main() -> std::process::ExitCode {
+    chonk_lib::run_cli(|cli: Cli, machine| {
+        let json = cli.json;
+        let (value, code) = run(cli)?;
+        if code != 0 {
+            let error = if code == 2 {
+                "Listener drift detected"
+            } else {
+                "Timed out waiting for the port to open"
+            };
+            if !machine {
+                chonk_lib::report(&value, false);
+            }
+            return Ok(chonk_lib::report_failure(value, error, machine, code));
         }
-        error.exit();
-    });
-    let machine = cli.json;
-    let versioned = matches!(
-        cli.cmd,
-        Cmd::Lease { .. } | Cmd::Baseline { .. } | Cmd::Drift
-    );
-    let result = run(cli);
-    if matches!(&result, Ok((Value::Null, 0))) && !machine {
-        return;
-    }
-    let report = if versioned {
-        chonk_lib::report_versioned
-    } else {
-        chonk_lib::report
-    };
-    std::process::exit(report(result, machine))
+        if json || !value.is_null() {
+            return chonk_lib::report_versioned(value, json, code);
+        }
+        Ok(code)
+    })
 }
 #[cfg(test)]
 mod tests {

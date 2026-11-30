@@ -20,11 +20,22 @@ table inet chonkos_filter {
 
     chain input {
         type filter hook input priority filter; policy drop;
+    }
+}
 
+# Reload the rules without clearing active port leases or other tables.
+flush chain inet chonkos_filter input
+
+table inet chonkos_filter {
+    chain input {
         iifname "lo" accept
         ct state established,related accept
         ip protocol icmp accept
         ip6 nexthdr icmpv6 accept
+
+        # Administrative SSH is enabled by /etc/nftables.d/10-admin-ssh.nft.
+        # tcp dport 22 accept
+        # For a custom SSH port, adjust the drop-in before loading this file.
 
         # Temporary ports leased by `whisker lease`.
         tcp dport @chonkos_leases_tcp accept

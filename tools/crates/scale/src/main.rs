@@ -1,9 +1,9 @@
 use anyhow::{ensure, Result};
 use chonk_lib::{bytes, metrics, output, size};
-use clap::Parser;
 use serde_json::json;
 use std::{collections::HashSet, fs};
 mod cli;
+mod weight;
 use cli::{Cli, Cmd};
 fn pkg(s: &str) -> Option<(u64, &str)> {
     let (n, name) = s.split_once('\t')?;
@@ -24,8 +24,11 @@ fn duration(s: &str) -> Option<u64> {
     }
     None
 }
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn main() -> std::process::ExitCode {
+    chonk_lib::run_cli(|cli, _| run(cli).map(|()| 0))
+}
+
+fn run(cli: Cli) -> Result<()> {
     let mut rows = Vec::new();
     let mut memory = None;
     let mut timed = false;
@@ -46,7 +49,12 @@ fn main() -> Result<()> {
             memory = metrics::zram_stats();
             top
         }
-        Cmd::Pkg { top } => {
+        Cmd::Pkg {
+            weight: true,
+            limit,
+            ..
+        } => return weight::run(limit.unwrap_or(20), cli.json),
+        Cmd::Pkg { top, .. } => {
             let marked = output("apt-mark", &["showmanual"])?;
             let manual: HashSet<_> = marked.lines().collect();
             for (n, p) in output("dpkg-query", &["-W", r"-f=${Installed-Size}\t${Package}\n"])?
@@ -100,7 +108,11 @@ fn main() -> Result<()> {
     rows.truncate(top);
     let z=memory.map(|(o,c,m)|json!({"original_bytes":o,"compressed_bytes":c,"ratio":(c>0).then(||o as f64/c as f64),"saved_bytes":o.saturating_sub(m)}));
     if cli.json {
-        return chonk_lib::json(&json!({"rows":rows,"unit":if timed{"ms"}else{"bytes"},"zram":z}));
+        println!(
+            "{}",
+            json!({"schema_version":1,"timestamp":chonk_lib::utc_now()?,"rows":rows,"unit":if timed{"ms"}else{"bytes"},"zram":z})
+        );
+        return Ok(());
     }
     chonk_lib::table(
         &rows
