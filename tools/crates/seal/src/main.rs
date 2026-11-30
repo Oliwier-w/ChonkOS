@@ -499,7 +499,10 @@ fn run(cli: Cli) -> Result<Value> {
                 checked(&p)?;
                 let mut f = NamedTempFile::new_in(std::path::absolute(&p)?.parent().unwrap())?;
                 serde_json::to_writer(&mut f, &v)?;
-                f.persist(p)?;
+                f.persist(&p)?;
+                if cli.json {
+                    return Ok(json!({"file":p}));
+                }
             } else {
                 if cli.json {
                     chonk_lib::report_versioned(v, true, 0)?;

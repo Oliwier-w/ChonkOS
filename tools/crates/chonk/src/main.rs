@@ -327,7 +327,7 @@ fn run_cli(cli: Cli, machine_requested: bool) -> Result<i32> {
         Cmd::Try { label, command } => {
             let (value, code) = trial::run(label, command, machine_requested)?;
             if machine_requested {
-                chonk_lib::report(&value, true);
+                return chonk_lib::report_versioned(value, true, code);
             }
             return Ok(code);
         }

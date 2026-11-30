@@ -88,6 +88,26 @@ pub(crate) fn run(root_dir: &Path, mode: Option<Dive>, dry_run: bool) -> Result<
     )
 }
 
+fn record_operation(lock: &mut fs::File, path: &Path, automatic: bool) -> Result<()> {
+    use std::io::Write;
+    lock.set_len(0)?;
+    if automatic {
+        if let Ok(operation) = std::env::var("CHONKOS_MODE_OPERATION") {
+            let previous = match fs::read_to_string(path) {
+                Ok(value) => Some(value),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            };
+            lock.write_all(
+                json!({"operation":operation,"previous":previous})
+                    .to_string()
+                    .as_bytes(),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn run_with(
     root_dir: &Path,
     mode: Option<Dive>,
@@ -96,10 +116,15 @@ fn run_with(
     mut execute: impl FnMut(&str, &[&str]) -> Result<()>,
 ) -> Result<Value> {
     let path = root_dir.join(STATE);
-    let _lock = if matches!(mode, Some(Dive::Enable { .. } | Dive::Disable)) {
+    let mut lock = if matches!(mode, Some(Dive::Enable { .. } | Dive::Disable)) {
         ensure!(chonk_lib::root_at(root_dir), "Run with sudo");
         fs::create_dir_all(path.parent().unwrap())?;
-        let lock = fs::File::create(path.with_extension("lock"))?;
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path.with_extension("lock"))?;
         lock.lock()?;
         Some(lock)
     } else {
@@ -120,6 +145,7 @@ fn run_with(
                 services,
             };
             config.validate()?;
+            record_operation(lock.as_mut().unwrap(), &path, automatic)?;
             write_public_config(&path, &serde_json::to_string(&config)?)?;
             return Ok(json!({"status":"enabled","config":config}));
         }
@@ -128,6 +154,7 @@ fn run_with(
             if automatic && !Config::load(&path)?.is_some_and(|c| c.mode_armed) {
                 return Ok(json!({"changed":false}));
             }
+            record_operation(lock.as_mut().unwrap(), &path, automatic)?;
             remove_if_present(&path)?;
             return Ok(json!({"status":"disabled"}));
         }

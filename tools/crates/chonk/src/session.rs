@@ -175,7 +175,16 @@ pub fn init(force: bool) -> Result<Value> {
         #[cfg(not(target_os = "linux"))]
         fs::create_dir_all(dir.join(name))?;
     }
-    let config = dir.join("chonk.toml");
+    #[cfg(target_os = "linux")]
+    let pinned = open_generated(&dir)?;
+    #[cfg(target_os = "linux")]
+    let destination = {
+        use std::os::fd::AsRawFd;
+        PathBuf::from(format!("/proc/self/fd/{}", pinned.as_raw_fd()))
+    };
+    #[cfg(not(target_os = "linux"))]
+    let destination = dir.clone();
+    let config = destination.join("chonk.toml");
     let contents = r#"schema_version = 1
 
 [system]
@@ -197,7 +206,7 @@ font_size = 11
         write_public_config(&config, contents)?;
     } else {
         use std::io::Write;
-        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&destination)?;
         temp.write_all(contents.as_bytes())?;
         temp.as_file().sync_all()?;
         if let Err(e) = temp.persist_noclobber(&config) {
@@ -209,9 +218,38 @@ font_size = 11
     apply(None, false)
 }
 
+const DISPLAY_MANAGER: &str = "/etc/systemd/system/display-manager.service";
+
+fn optional_link(path: &Path) -> Result<Option<PathBuf>> {
+    match fs::read_link(path) {
+        Ok(target) => Ok(Some(target)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error).with_context(|| format!("Reading {}", path.display())),
+    }
+}
+
+#[cfg(unix)]
+fn restore_display_alias(path: &Path, previous: Option<&Path>) -> Result<bool> {
+    if optional_link(path)?.as_deref() == previous {
+        return Ok(false);
+    }
+    if let Some(target) = previous {
+        let temp = tempfile::tempdir_in(
+            path.parent()
+                .context("Display manager alias has no parent")?,
+        )?;
+        let link = temp.path().join("display-manager.service");
+        std::os::unix::fs::symlink(target, &link)?;
+        fs::rename(link, path)?;
+    } else {
+        fs::remove_file(path)?;
+    }
+    Ok(true)
+}
+
 pub fn other_manager() -> Result<Option<String>> {
-    match fs::read_link("/etc/systemd/system/display-manager.service") {
-        Ok(path) => {
+    match optional_link(Path::new(DISPLAY_MANAGER))? {
+        Some(path) => {
             let name = path
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -222,8 +260,7 @@ pub fn other_manager() -> Result<Option<String>> {
             );
             Ok((name != "greetd.service").then(|| name.to_owned()))
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.into()),
+        None => Ok(None),
     }
 }
 
@@ -256,6 +293,105 @@ fn should_arm_dive(power_supply: &Path, force: bool) -> bool {
         || chonk_lib::metrics::battery_paths_at(power_supply)
             .next()
             .is_some()
+}
+
+struct SavedSetting {
+    path: PathBuf,
+    value: Option<String>,
+    sysfs: bool,
+}
+
+impl SavedSetting {
+    fn capture(path: PathBuf) -> Result<Self> {
+        let value = match fs::read_to_string(&path) {
+            Ok(value) => Some(value),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error).with_context(|| format!("Reading {}", path.display())),
+        };
+        let sysfs = path.starts_with("/sys");
+        Ok(Self { path, value, sysfs })
+    }
+
+    fn restore(&self) -> Result<()> {
+        if Self::capture(self.path.clone())?.value == self.value {
+            return Ok(());
+        }
+        match &self.value {
+            Some(value) if self.sysfs => fs::write(&self.path, value)?,
+            Some(value) => write_public_config(&self.path, value)?,
+            None => fs::remove_file(&self.path)?,
+        }
+        Ok(())
+    }
+}
+
+fn capture_power(step: &[&str]) -> Result<Vec<SavedSetting>> {
+    let profile = step.starts_with(&["chonk", "profile"]);
+    let mut paths = Vec::new();
+    if profile || step.starts_with(&["nap", "lid"]) {
+        paths.push(chonk_lib::LID_CONFIG.into());
+    }
+    if profile {
+        paths.push("/var/lib/chonkos/profile".into());
+    }
+    if profile || step.starts_with(&["nap", "guard"]) {
+        paths.push("/etc/tlp.d/95-chonkos-guard.conf".into());
+        for entry in chonk_lib::metrics::entries("/sys/class/power_supply") {
+            paths.extend(
+                [
+                    "charge_control_start_threshold",
+                    "charge_control_end_threshold",
+                ]
+                .map(|file| entry.join(file)),
+            );
+        }
+        for entry in chonk_lib::metrics::entries("/sys/bus/platform/drivers/ideapad_acpi") {
+            paths.push(entry.join("conservation_mode"));
+        }
+    }
+    if profile || step.starts_with(&["nap", "dark"]) {
+        paths.extend(
+            [
+                "/var/lib/chonkos/backlight-prev",
+                "/etc/NetworkManager/conf.d/90-chonkos-wifi.conf",
+                "/sys/module/kernel/parameters/consoleblank",
+            ]
+            .map(PathBuf::from),
+        );
+        for entry in chonk_lib::metrics::entries("/sys/class/backlight") {
+            paths.extend(["brightness", "bl_power"].map(|file| entry.join(file)));
+        }
+    }
+    paths
+        .into_iter()
+        .filter(|path| !path.starts_with("/sys") || path.is_file())
+        .map(SavedSetting::capture)
+        .collect()
+}
+
+fn restore_dive(operation: &str) -> Result<()> {
+    use std::io::Read;
+    let path = PathBuf::from("/var/lib/chonkos/nap-dive.enabled");
+    let mut file = match fs::File::open(path.with_extension("lock")) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    file.lock()?;
+    let mut owner = String::new();
+    file.read_to_string(&mut owner)?;
+    if !owner.is_empty() {
+        let receipt: Value = serde_json::from_slice(owner.as_bytes())?;
+        if receipt["operation"] == operation {
+            SavedSetting {
+                path,
+                value: receipt["previous"].as_str().map(str::to_owned),
+                sysfs: false,
+            }
+            .restore()?;
+        }
+    }
+    Ok(())
 }
 
 pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value> {
@@ -315,7 +451,6 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
     let manager = other_manager()?;
     let mut steps = vec![vec!["chonk", "profile", &c.profile]];
     if name == "homelab" {
-        steps.push(vec!["systemctl", "set-default", "multi-user.target"]);
         steps.push(vec!["nap", "lid", &c.lid_homelab]);
         let guard = output("nap", &["guard", "status", "--json"])
             .context("Checking nap guard status. Verify nap and retry the mode switch")?;
@@ -334,9 +469,6 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         if should_arm_dive(Path::new("/sys/class/power_supply"), force_dive) {
             steps.push(vec!["nap", "dive", "enable", "--threshold", &threshold]);
         }
-        if dark {
-            steps.push(vec!["nap", "dark", "on"]);
-        }
         if let Some(unit) = manager.as_deref() {
             steps.push(vec!["systemctl", "disable", "--now", unit]);
         }
@@ -345,6 +477,10 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         }
         steps.push(vec!["systemctl", "enable", dash]);
         steps.push(vec!["systemctl", "start", dash]);
+        steps.push(vec!["systemctl", "set-default", "multi-user.target"]);
+        if dark {
+            steps.push(vec!["nap", "dark", "on"]);
+        }
     } else {
         ensure!(
             ["/usr/sbin/greetd", "/usr/bin/greetd"]
@@ -357,36 +493,208 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         }
         steps.extend([
             vec!["systemctl", "disable", "--now", dash],
-            vec!["nap", "dive", "disable"],
             vec!["nap", "dark", "off"],
             vec!["nap", "lid", "sleep"],
-            vec!["systemctl", "set-default", "graphical.target"],
             vec!["systemctl", "enable", "--force", "greetd.service"],
             vec!["systemctl", "start", "greetd.service"],
+            vec!["systemctl", "set-default", "graphical.target"],
+            vec!["nap", "dive", "disable"],
         ]);
     }
     if !dry {
+        let old_target = output("systemctl", &["get-default"])?;
+        #[cfg(unix)]
+        let old_alias = optional_link(Path::new(DISPLAY_MANAGER))?;
+        let mut units = Vec::new();
         for step in &steps {
-            let mut cmd = std::process::Command::new(step[0]);
-            cmd.args(&step[1..]);
-            if step.starts_with(&["nap", "dive"]) {
-                cmd.env("CHONKOS_MODE_DIVE", "1");
+            if step[0] == "systemctl" && step[1] != "set-default" {
+                let unit = *step.last().unwrap();
+                if !units.iter().any(|(saved, _, _)| *saved == unit) {
+                    let enabled = std::process::Command::new("systemctl")
+                        .args(["is-enabled", unit])
+                        .output()?;
+                    let enabled = String::from_utf8_lossy(&enabled.stdout).trim().to_owned();
+                    units.push((unit, enabled, chonk_lib::unit_active(unit)));
+                }
             }
-            let recovery = || {
-                format!(
-                    "Failed step {}. Correct the reported problem and rerun chonk mode {name}",
-                    step.join(" ")
-                )
-            };
-            let result = cmd.output().with_context(recovery)?;
-            ensure!(
-                result.status.success(),
-                "{}: {}",
-                recovery(),
-                String::from_utf8_lossy(&result.stderr)
-            );
         }
-        write_public_config(state, &format!("{name}\n"))?;
+        let mut systemd_changed = false;
+        let operation = format!("{}-{}", std::process::id(), chonk_lib::utc_now()?);
+        let mut power = Vec::new();
+        let mut tlp_mode = None;
+        let mut wifi_power = Vec::new();
+        let mut dive = false;
+        let transition = (|| -> Result<()> {
+            for step in &steps {
+                let mut cmd = std::process::Command::new(step[0]);
+                cmd.args(&step[1..]);
+                if step.starts_with(&["nap", "dive"]) {
+                    dive = true;
+                    cmd.env("CHONKOS_MODE_DIVE", "1")
+                        .env("CHONKOS_MODE_OPERATION", &operation);
+                }
+                let recovery = || {
+                    format!(
+                        "Failed step {}. Correct the reported problem and rerun chonk mode {name}",
+                        step.join(" ")
+                    )
+                };
+                if step.starts_with(&["chonk", "profile"]) {
+                    tlp_mode = output("tlp-stat", &["-s"]).ok().and_then(|status| {
+                        status.lines().find_map(|line| {
+                            let (key, value) = line.split_once('=')?;
+                            if !matches!(key.trim(), "TLP profile" | "Mode") {
+                                return None;
+                            }
+                            match value.split_whitespace().next()? {
+                                "AC" | "ac" | "AC/Balanced" | "balanced" | "performance" => {
+                                    Some("ac")
+                                }
+                                "BAT" | "bat" | "Battery" | "battery" | "power-saver" => {
+                                    Some("bat")
+                                }
+                                _ => None,
+                            }
+                        })
+                    });
+                }
+                if step.starts_with(&["nap", "dark", "off"])
+                    || step.starts_with(&["chonk", "profile", "dev"])
+                {
+                    for iface in chonk_lib::metrics::entries("/sys/class/net") {
+                        if !iface.join("wireless").is_dir() && !iface.join("phy80211").exists() {
+                            continue;
+                        }
+                        let Some(name) = iface.file_name().and_then(|name| name.to_str()) else {
+                            continue;
+                        };
+                        if let Ok(status) = output("iw", &["dev", name, "get", "power_save"]) {
+                            if let Some(value @ ("on" | "off")) =
+                                status.trim().strip_prefix("Power save: ")
+                            {
+                                wifi_power.push((name.to_owned(), value.to_owned()));
+                            }
+                        }
+                    }
+                }
+                power.extend(capture_power(step)?);
+                systemd_changed |= step[0] == "systemctl";
+                let result = cmd.output().with_context(recovery)?;
+                ensure!(
+                    result.status.success(),
+                    "{}: {}",
+                    recovery(),
+                    String::from_utf8_lossy(&result.stderr)
+                );
+                if step.starts_with(&["systemctl", "start"]) {
+                    ensure!(
+                        chonk_lib::unit_active(step[2]),
+                        "{}: unit did not stay active",
+                        recovery()
+                    );
+                }
+            }
+            power.push(SavedSetting::capture(state.to_path_buf())?);
+            write_public_config(state, &format!("{name}\n"))
+        })();
+        if let Err(error) = transition {
+            let mut recovery = Vec::new();
+            if dive {
+                if let Err(error) = restore_dive(&operation) {
+                    recovery.push(format!("Restoring UPS policy: {error:#}"));
+                }
+            }
+            if let Some(mode) = tlp_mode {
+                if let Err(error) = output("tlp", &[mode]) {
+                    recovery.push(format!("Restoring TLP mode: {error:#}"));
+                }
+            }
+            let mut retry = Vec::new();
+            for setting in power.iter().rev() {
+                if let Err(error) = setting.restore() {
+                    if setting.sysfs {
+                        retry.push(setting);
+                    } else {
+                        recovery.push(format!("Restoring {}: {error:#}", setting.path.display()));
+                    }
+                }
+            }
+            for setting in retry {
+                if let Err(error) = setting.restore() {
+                    recovery.push(format!("Restoring {}: {error:#}", setting.path.display()));
+                }
+            }
+            if power.iter().any(|setting| {
+                setting.path == Path::new("/etc/NetworkManager/conf.d/90-chonkos-wifi.conf")
+            }) && chonk_lib::unit_active("NetworkManager.service")
+            {
+                if let Err(error) = output("nmcli", &["general", "reload"]) {
+                    recovery.push(format!("Reloading NetworkManager settings: {error:#}"));
+                }
+            }
+            for (name, value) in wifi_power.iter().rev() {
+                if let Err(error) = output("iw", &["dev", name, "set", "power_save", value]) {
+                    recovery.push(format!(
+                        "Restoring Wi-Fi power saving for {name}: {error:#}"
+                    ));
+                }
+            }
+            if power
+                .iter()
+                .any(|setting| setting.path == Path::new(chonk_lib::LID_CONFIG))
+            {
+                if let Err(error) = output("systemctl", &["reload", "systemd-logind"]) {
+                    recovery.push(format!("Reloading lid settings: {error:#}"));
+                }
+            }
+            if systemd_changed {
+                let mut restore = |args: &[&str]| {
+                    if let Err(error) = output("systemctl", args) {
+                        recovery.push(format!("systemctl {}: {error:#}", args.join(" ")));
+                    }
+                };
+                for &(unit, _, active) in &units {
+                    if !active && chonk_lib::unit_active(unit) {
+                        restore(&["stop", unit]);
+                    }
+                }
+                for (unit, enabled, _) in &units {
+                    match enabled.as_str() {
+                        "enabled" => restore(&["enable", "--force", unit]),
+                        "enabled-runtime" => restore(&["enable", "--runtime", "--force", unit]),
+                        "disabled" => restore(&["disable", unit]),
+                        _ => {}
+                    }
+                }
+                restore(&["set-default", old_target.trim()]);
+                #[cfg(unix)]
+                let alias_error =
+                    match restore_display_alias(Path::new(DISPLAY_MANAGER), old_alias.as_deref()) {
+                        Ok(true) => {
+                            restore(&["daemon-reload"]);
+                            None
+                        }
+                        Ok(false) => None,
+                        Err(error) => Some(error),
+                    };
+                for &(unit, _, active) in &units {
+                    if active && !chonk_lib::unit_active(unit) {
+                        restore(&["start", unit]);
+                    }
+                }
+                #[cfg(unix)]
+                if let Some(error) = alias_error {
+                    recovery.push(format!("Restoring display-manager.service: {error:#}"));
+                }
+            }
+            if recovery.is_empty() {
+                return Err(error).context("Restored saved mode settings");
+            }
+            return Err(error).context(format!(
+                "Mode recovery incomplete: {}. Recover from the console",
+                recovery.join(", ")
+            ));
+        }
     }
     Ok(json!({"mode":name,"dry_run":dry,"steps":steps}))
 }
@@ -417,6 +725,21 @@ pub fn doctor() -> (String, String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn desktop_rollback_restores_an_alias_even_for_a_disabled_manager() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let alias = dir.path().join("display-manager.service");
+        let old = Path::new("../lightdm.service");
+        std::os::unix::fs::symlink("greetd.service", &alias)?;
+        assert!(restore_display_alias(&alias, Some(old))?);
+        assert_eq!(fs::read_link(&alias)?, old);
+        assert!(!restore_display_alias(&alias, Some(old))?);
+        assert!(restore_display_alias(&alias, None)?);
+        assert_eq!(optional_link(&alias)?, None);
+        Ok(())
+    }
 
     #[test]
     fn homelab_requires_a_present_battery_unless_forced() -> Result<()> {

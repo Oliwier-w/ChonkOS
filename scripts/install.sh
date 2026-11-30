@@ -42,12 +42,17 @@ save_and_replace() {
         fi
         cp -a -- "$2" "$tmp/$3.backup"
     fi
-    touch "$tmp/$3.changed"
+    cp -a -- "$1" "$tmp/$3.changed"
     replace_file "$1" "$2"
 }
 
 restore_file() {
     [ -f "$tmp/$2.changed" ] || return 0
+    if [ -L "$1" ] || [ ! -f "$1" ] || ! cmp -s -- "$1" "$tmp/$2.changed" ||
+        [ "$(stat -c '%a:%u:%g' -- "$1")" != "$(stat -c '%a:%u:%g' -- "$tmp/$2.changed")" ]; then
+        printf 'Keeping %s because it differs from the installer version.\n' "$1" >&2
+        return 1
+    fi
     if [ -e "$tmp/$2.backup" ] || [ -L "$tmp/$2.backup" ]; then
         replace_file "$tmp/$2.backup" "$1"
     else

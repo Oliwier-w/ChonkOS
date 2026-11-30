@@ -380,10 +380,6 @@ fn run(cli: Cli) -> Result<(Value, i32)> {
 fn main() -> std::process::ExitCode {
     chonk_lib::run_cli(|cli: Cli, machine| {
         let json = cli.json;
-        let versioned = matches!(
-            cli.cmd,
-            Cmd::Shield { .. } | Cmd::Lease { .. } | Cmd::Baseline { .. } | Cmd::Drift
-        );
         let (value, code) = run(cli)?;
         if code != 0 {
             let error = if code == 2 {
@@ -396,14 +392,10 @@ fn main() -> std::process::ExitCode {
             }
             return Ok(chonk_lib::report_failure(value, error, machine, code));
         }
-        if versioned {
-            chonk_lib::report_versioned(value, json, code)
-        } else {
-            if json || !value.is_null() {
-                chonk_lib::report(&value, json);
-            }
-            Ok(code)
+        if json || !value.is_null() {
+            return chonk_lib::report_versioned(value, json, code);
         }
+        Ok(code)
     })
 }
 #[cfg(test)]

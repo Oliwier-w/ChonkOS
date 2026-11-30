@@ -13,7 +13,7 @@ fn report(data: &str, limit: usize) -> Result<serde_json::Value> {
     for record in data.split("\n\n") {
         let mut name = "";
         let mut installed = false;
-        let mut size = 0u64;
+        let mut size = "0";
         let mut essential = false;
         let mut priority = "";
         let mut depends = String::new();
@@ -34,12 +34,7 @@ fn report(data: &str, limit: usize) -> Result<serde_json::Value> {
             match key {
                 "Package" => name = value,
                 "Status" => installed = value == "install ok installed",
-                "Installed-Size" => {
-                    size = value
-                        .parse::<u64>()?
-                        .checked_mul(1024)
-                        .context("Package size overflow")?
-                }
+                "Installed-Size" => size = value,
                 "Essential" => essential = value == "yes",
                 "Priority" => priority = value,
                 "Depends" => depends.push_str(value),
@@ -47,6 +42,11 @@ fn report(data: &str, limit: usize) -> Result<serde_json::Value> {
             }
         }
         if installed {
+            let size = size
+                .parse::<u64>()
+                .ok()
+                .and_then(|kib| kib.checked_mul(1024))
+                .with_context(|| format!("Invalid Installed-Size for package {name}"))?;
             total = total
                 .checked_add(size)
                 .context("Installed footprint overflow")?;
@@ -105,7 +105,7 @@ fn render(data: &str, limit: usize, machine: bool) -> Result<()> {
 
 #[test]
 fn package_weight_counts_installed_architectures_and_dependency_groups() -> Result<()> {
-    let status="Package: sample\nArchitecture: i386\nStatus: install ok installed\nInstalled-Size: 2\n\nPackage: removed\nStatus: deinstall ok config-files\nInstalled-Size: 900\n\nPackage: sample\nArchitecture: amd64\nStatus: install ok installed\nInstalled-Size: 8\nEssential: yes\nPriority: required\nDepends: libc6 (>= 2),\n helper | alternative\n";
+    let status="Package: sample\nArchitecture: i386\nStatus: install ok installed\nInstalled-Size: 2\n\nPackage: removed\nStatus: deinstall ok config-files\nInstalled-Size: invalid\n\nPackage: sample\nArchitecture: amd64\nStatus: install ok installed\nInstalled-Size: 8\nEssential: yes\nPriority: required\nDepends: libc6 (>= 2),\n helper | alternative\n";
     let mut value = report(status, 0)?;
     value.as_object_mut().unwrap().remove("timestamp").unwrap();
     assert_eq!(
@@ -118,5 +118,10 @@ fn package_weight_counts_installed_architectures_and_dependency_groups() -> Resu
     let limited = report(status, 1)?;
     assert_eq!(limited["packages"], json!([value["packages"][0]]));
     assert_eq!(limited["total_installed_bytes"], 10240);
+    let bad = "Package: broken\nInstalled-Size: invalid\nStatus: install ok installed\n";
+    assert!(report(bad, 0)
+        .unwrap_err()
+        .to_string()
+        .contains("package broken"));
     Ok(())
 }
