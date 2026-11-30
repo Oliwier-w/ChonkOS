@@ -1,3 +1,4 @@
 /etc/chonkos/zramswap
+/etc/nftables.d/10-admin-ssh.nft
 /etc/sysctl.d/90-chonkos.conf
 /etc/tlp.d/90-chonkos.conf

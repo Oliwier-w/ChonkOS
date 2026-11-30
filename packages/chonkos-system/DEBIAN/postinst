@@ -1,13 +1,14 @@
 #!/bin/sh
 set -e
 
-if [ "$1" = "configure" ]; then
+if [ "${1:-}" = "configure" ]; then
+    [ "$(id -u)" -eq 0 ] || exit 0
     [ -d /run/systemd/system ] || exit 0
     [ "$(cat /proc/1/comm 2>/dev/null)" = systemd ] || exit 0
     host_root=$(stat -Lc '%d:%i' /proc/1/root 2>/dev/null) || exit 0
     [ "$host_root" = "$(stat -Lc '%d:%i' /)" ] || exit 0
     systemctl daemon-reload >/dev/null 2>&1 || true
-    if [ -d /run/systemd/system ] && command -v udevadm >/dev/null 2>&1; then
+    if command -v udevadm >/dev/null 2>&1; then
         udevadm control --reload-rules || true
     fi
     sysctl --system >/dev/null 2>&1 || true

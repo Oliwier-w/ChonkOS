@@ -5,7 +5,7 @@ set -e
 
 trap 'exit 0' TERM INT
 
-while :; do
+while [ -x /usr/bin/chonk ]; do
     /usr/bin/chonk card --tty || true
     sleep 15
 done
