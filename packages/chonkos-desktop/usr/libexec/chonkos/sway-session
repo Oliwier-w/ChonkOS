@@ -70,6 +70,9 @@ trap 'rm -f -- "$cfg"' 0
     done
 } > "$cfg"
 
+export XDG_CURRENT_DESKTOP=sway
+export XDG_SESSION_TYPE=wayland
+
 if [ -n "${nvidia_experimental:-}" ]; then
     sway --unsupported-gpu -c "$cfg"
     exit 0

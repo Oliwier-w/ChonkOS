@@ -4,7 +4,15 @@ use chonk_lib::{
     output, SEAL_STORE,
 };
 use serde_json::{json, Value};
-use std::io::{self, IsTerminal};
+
+pub const CHONKY: [&str; 6] = [
+    "     .---.",
+    "    / o o \\",
+    "   (  ';'  )__",
+    "  /           \\__",
+    " (___/_____/____/   Chonky",
+    "    ~~~~~~~~~~~~",
+];
 
 pub fn collect() -> anyhow::Result<Value> {
     let os = read("/usr/lib/os-release");
@@ -143,18 +151,8 @@ pub fn render(v: &Value, plain: bool) {
         ("Seal", show(&v["last_seal"]["id"])),
     ]
     .map(|(key, value)| (key.to_owned(), value));
-    if io::stdout().is_terminal() && !plain {
-        let seal = [
-            "    ▄▄▄▄    ",
-            "  ▄█•  •█▄  ",
-            " ▐█  ᴥ  ██▄ ",
-            "  ▀████████▌",
-            " ▄▄███████▀ ",
-            "   ▀▀▀▀▀    ",
-        ];
-        for ((key, _), line) in rows.iter_mut().zip(seal) {
-            *key = format!("{line}  {key}");
-        }
+    for ((key, _), line) in rows.iter_mut().zip(CHONKY) {
+        *key = format!("{line:26}  {key}");
     }
     chonk_lib::table_with_color(&rows, !plain);
 }

@@ -1,3 +1,4 @@
+use crate::card::CHONKY;
 use chonk_lib::{
     bytes,
     metrics::{self, read},
@@ -110,12 +111,9 @@ pub fn tty(v: &Value) {
     } else {
         "SSH inactive"
     };
-    let lines = vec![
-        "ChonkOS Homelab Status".into(),
-        "".into(),
-        "     /\\_/\\".into(),
-        "    ( o.o )   Chonky".into(),
-        "     > ^ <".into(),
+    let mut lines = vec!["ChonkOS Homelab Status".into(), String::new()];
+    lines.extend(CHONKY.map(str::to_owned));
+    lines.extend([
         "".into(),
         format!("Host       {}", field("/proc/sys/kernel/hostname")),
         format!("LAN        {}", address(false)),
@@ -132,7 +130,7 @@ pub fn tty(v: &Value) {
         "".into(),
         format!("Mode       {}", field("/var/lib/chonkos/mode")),
         format!("Profile    {}", field("/var/lib/chonkos/profile")),
-    ];
+    ]);
     let mut screen = String::from("\x1b[2J\x1b[H");
     for row in 0..24 {
         let footer = format!("Press Ctrl+Alt+F2 for login | {ssh}");

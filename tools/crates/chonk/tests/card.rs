@@ -28,7 +28,25 @@ fn card_supports_no_color() {
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(text.contains("ChonkOS"));
+    assert!(text.contains("(  ';'  )__"));
+    assert!(text.contains("Chonky"));
     assert!(!text.contains("\x1b["));
+}
+
+#[test]
+fn tty_card_fits_an_ascii_console() {
+    let output = Command::new(env!("CARGO_BIN_EXE_chonk"))
+        .args(["card", "--tty"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    let screen = text.strip_prefix("\x1b[2J\x1b[H").unwrap();
+    assert!(screen.is_ascii());
+    assert!(screen.contains("(  ';'  )__"));
+    assert!(screen.contains("Chonky"));
+    assert_eq!(screen.lines().count(), 24);
+    assert!(screen.lines().all(|row| row.len() == 80));
 }
 #[test]
 fn waybar_prints_one_json_line() {
