@@ -112,7 +112,10 @@ fn run_with(
             let mut leases = Vec::new();
             for proto in [Protocol::Tcp, Protocol::Udp] {
                 let output = nft(&["-j", "list", "set", "inet", TABLE, proto.set()])?;
-                leases.extend(elements(&serde_json::from_str(&output)?, proto)?);
+                leases.extend(elements(
+                    &serde_json::from_slice(output.as_bytes())?,
+                    proto,
+                )?);
             }
             if machine {
                 return Ok(json!({"leases":leases}));

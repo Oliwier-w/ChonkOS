@@ -6,7 +6,6 @@ mod trial;
 
 use anyhow::{anyhow, ensure, Result};
 use chonk_lib::{output, root};
-use clap::Parser;
 use serde_json::{json, Value};
 #[cfg(any(test, target_os = "linux"))]
 use std::path::Component;
@@ -243,9 +242,6 @@ fn execute(cmd: Cmd) -> Result<(Value, bool)> {
             let swap = chonk_lib::metrics::zram_active().unwrap_or(false)
                 || chonk_lib::unit_active("dev-zram0.swap")
                 || chonk_lib::unit_active("zramswap.service");
-            let firewall_warning = (chonk_lib::unit_active("ufw.service")
-                && chonk_lib::unit_active("nftables.service"))
-            .then_some("ufw and nftables are both active; Netfilter policies may conflict");
             let (config, nvidia, valid) = session::doctor();
             let ok = valid
                 && id
@@ -257,7 +253,7 @@ fn execute(cmd: Cmd) -> Result<(Value, bool)> {
                 && disk.is_some()
                 && failed.as_ref().is_some_and(|s| s.trim().is_empty());
             Ok((
-                json!({"chonk_toml":config,"nvidia_driver":nvidia,"timestamp":chonk_lib::utc_now()?,"chonkos":id,"chonkos-system":system,"apt_sources":sources,"keyring":key,"dpkg_parent_debian":parent_debian,"id_like_debian":id_like_debian,"zram_active":swap,"firewall_warning":firewall_warning,"root_used_percent":disk,"disk_warning":disk.is_some_and(|v|v>85),"failed_units":failed}),
+                json!({"chonk_toml":config,"nvidia_driver":nvidia,"timestamp":chonk_lib::utc_now()?,"chonkos":id,"chonkos-system":system,"apt_sources":sources,"keyring":key,"dpkg_parent_debian":parent_debian,"id_like_debian":id_like_debian,"zram_active":swap,"root_used_percent":disk,"disk_warning":disk.is_some_and(|v|v>85),"failed_units":failed}),
                 ok,
             ))
         }
@@ -318,30 +314,40 @@ fn execute(cmd: Cmd) -> Result<(Value, bool)> {
         }
     }
 }
-fn main() {
-    let cli = Cli::parse();
+fn main() -> std::process::ExitCode {
+    chonk_lib::run_cli(run_cli)
+}
+
+fn run_cli(cli: Cli, machine_requested: bool) -> Result<i32> {
     let tty = matches!(cli.command, Cmd::Card { tty: true, .. });
     let machine = cli.json || matches!(cli.command, Cmd::Mood { waybar: true });
     let plain = match cli.command {
         Cmd::Try { label, command } => {
-            let result = trial::run(label, command, cli.json);
-            let code = match result {
-                Ok((_, code)) if !cli.json => code,
-                result => chonk_lib::report(result, cli.json),
-            };
-            std::process::exit(code);
+            let (value, code) = trial::run(label, command, machine_requested)?;
+            if machine_requested {
+                chonk_lib::report(&value, true);
+            }
+            return Ok(code);
         }
         Cmd::Card { plain, .. } => Some(plain),
         _ => None,
     };
-    let (value, ok) =
-        execute(cli.command).unwrap_or_else(|e| (json!({"error":format!("{e:#}")}), false));
+    let (value, ok) = execute(cli.command)?;
+    if !ok {
+        if !machine_requested {
+            chonk_lib::report(&value, false);
+        }
+        return Ok(chonk_lib::report_failure(
+            value,
+            "One or more health checks failed",
+            machine_requested,
+            1,
+        ));
+    }
     if machine {
         println!("{value}")
     } else if let Some(doc) = value["docs"].as_str() {
         println!("{doc}")
-    } else if let Some(err) = value["error"].as_str() {
-        eprintln!("{err}")
     } else if tty {
         dashboard::tty(&value)
     } else if let Some(plain) = plain {
@@ -366,7 +372,7 @@ fn main() {
                 .collect::<Vec<_>>(),
         )
     }
-    std::process::exit(i32::from(!ok));
+    Ok(0)
 }
 #[cfg(test)]
 mod tests {

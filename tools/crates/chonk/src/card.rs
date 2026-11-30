@@ -58,7 +58,8 @@ pub fn collect() -> anyhow::Result<Value> {
         {
             return None;
         }
-        let manifest: Value = serde_json::from_str(&read(p.join("manifest.json"))?).ok()?;
+        let manifest: Value =
+            serde_json::from_slice(read(p.join("manifest.json"))?.as_bytes()).ok()?;
         (manifest["id"].as_str()? == p.file_name()?.to_str()?)
             .then(|| json!({"id":manifest["id"],"message":manifest["message"]}))
     });

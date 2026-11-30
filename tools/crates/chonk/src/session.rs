@@ -171,6 +171,7 @@ pub fn mode(name: &str, dark: bool, dry: bool) -> Result<Value> {
     // The login session may disappear while systemd switches the active console.
     if !dry && env::var_os("CHONKOS_MODE_WORKER").is_none() {
         let mut worker = std::process::Command::new("systemd-run");
+        worker.stdout(std::process::Stdio::from(std::io::stderr()));
         worker.args([
             "--wait",
             "--collect",
@@ -201,7 +202,7 @@ pub fn mode(name: &str, dark: bool, dry: bool) -> Result<Value> {
         steps.push(vec!["nap", "lid", "ignore"]);
         let guard = output("nap", &["guard", "status", "--json"])
             .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok());
+            .and_then(|s| serde_json::from_slice::<Value>(s.as_bytes()).ok());
         if guard
             .as_ref()
             .and_then(|v| v["driver"].as_str())

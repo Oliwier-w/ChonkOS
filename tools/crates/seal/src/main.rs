@@ -1,5 +1,4 @@
 use anyhow::{anyhow, ensure, Context, Result};
-use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -508,14 +507,15 @@ fn run(cli: Cli) -> Result<Value> {
         }
     }
 }
-fn main() {
-    let cli = Cli::parse();
-    let machine = cli.json;
-    let result = run(cli);
-    if matches!(result, Ok(Value::Null)) {
-        return;
-    }
-    std::process::exit(chonk_lib::report(result.map(|v| (v, 0)), machine))
+fn main() -> std::process::ExitCode {
+    chonk_lib::run_cli(|cli: Cli, _| {
+        let machine = cli.json;
+        let value = run(cli)?;
+        if !value.is_null() {
+            chonk_lib::report(&value, machine);
+        }
+        Ok(0)
+    })
 }
 #[cfg(test)]
 mod tests {

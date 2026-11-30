@@ -1,5 +1,4 @@
 use anyhow::{ensure, Context, Result};
-use serde::Serialize;
 use std::{
     fs,
     io::{self, IsTerminal, Write},
@@ -13,7 +12,23 @@ pub mod config;
 pub mod metrics;
 
 pub fn utc_now() -> Result<String> {
-    Ok(time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?)
+    let now = time::OffsetDateTime::now_utc();
+    let (year, month, day) = now.to_calendar_date();
+    let (hour, minute, second, nanos) = now.to_hms_nano();
+    ensure!(
+        (0..=9999).contains(&year),
+        "UTC year is outside the RFC 3339 range"
+    );
+    let mut timestamp = format!(
+        "{year:04}-{:02}-{day:02}T{hour:02}:{minute:02}:{second:02}",
+        u8::from(month)
+    );
+    if nanos != 0 {
+        timestamp.push('.');
+        timestamp.push_str(format!("{nanos:09}").trim_end_matches('0'));
+    }
+    timestamp.push('Z');
+    Ok(timestamp)
 }
 
 pub fn unit_active(unit: &str) -> bool {
@@ -105,23 +120,52 @@ pub fn root_at(root_dir: &Path) -> bool {
         == Some("0")
 }
 
-pub fn report_versioned(result: Result<(serde_json::Value, i32)>, machine: bool) -> i32 {
-    if !machine {
-        return report(result, false);
-    }
-    let (mut value, code) = match result {
-        Ok(result) => result,
-        Err(error) => (serde_json::json!({"error": format!("{error:#}")}), 1),
+pub fn run_cli<C: clap::Parser>(
+    run: impl FnOnce(C, bool) -> Result<i32>,
+) -> std::process::ExitCode {
+    let machine = std::env::args_os().skip(1).any(|arg| arg == "--json");
+    let code = match C::try_parse() {
+        Ok(cli) => match run(cli, machine) {
+            Ok(code) => code,
+            Err(error) => report_error(&format!("{error:#}"), machine),
+        },
+        Err(error) if machine && error.use_stderr() => {
+            report_error(error.to_string().trim_end(), true)
+        }
+        Err(error) => error.exit(),
     };
-    value["schema_version"] = 1.into();
-    if value.get("timestamp").is_none() {
-        match utc_now() {
-            Ok(timestamp) => value["timestamp"] = timestamp.into(),
-            Err(error) => return report(Err(error), true),
+    std::process::ExitCode::from(code as u8)
+}
+
+fn report_error(error: &str, machine: bool) -> i32 {
+    report_failure(serde_json::json!({}), error, machine, 1)
+}
+
+pub fn report_failure(mut value: serde_json::Value, error: &str, machine: bool, code: i32) -> i32 {
+    if machine {
+        value["error"] = error.into();
+        value["schema_version"] = 1.into();
+        value["timestamp"] = utc_now()
+            .unwrap_or_else(|_| "1970-01-01T00:00:00Z".into())
+            .into();
+        println!("{value}");
+    } else {
+        eprintln!("{error}");
+    }
+    code
+}
+
+pub fn report_versioned(mut value: serde_json::Value, machine: bool, code: i32) -> Result<i32> {
+    if machine {
+        value["schema_version"] = 1.into();
+        if value.get("timestamp").is_none() {
+            value["timestamp"] = utc_now()?.into();
         }
     }
-    report(Ok((value, code)), true)
+    report(&value, machine);
+    Ok(code)
 }
+
 pub fn bytes(n: u64) -> String {
     if n >= 1 << 30 {
         format!("{:.2} GiB", n as f64 / 1073741824.)
@@ -129,10 +173,10 @@ pub fn bytes(n: u64) -> String {
         format!("{:.2} MiB", n as f64 / 1048576.)
     }
 }
-pub fn json(v: &impl Serialize) -> Result<()> {
-    println!("{}", serde_json::to_string(v)?);
-    Ok(())
+pub fn no_color() -> bool {
+    std::env::var_os("NO_COLOR").is_some()
 }
+
 pub fn table(rows: &[(String, String)]) {
     table_with_color(rows, true);
 }
@@ -144,7 +188,7 @@ pub fn table_with_color(rows: &[(String, String)], styled: bool) {
         &mut output,
         rows,
         styled && stdout.is_terminal(),
-        std::env::var_os("NO_COLOR").as_deref(),
+        no_color(),
     )
     .expect("writing stdout");
 }
@@ -153,9 +197,9 @@ fn write_table(
     mut output: impl Write,
     rows: &[(String, String)],
     styled_terminal: bool,
-    no_color: Option<&std::ffi::OsStr>,
+    no_color: bool,
 ) -> io::Result<()> {
-    let color = styled_terminal && no_color.is_none();
+    let color = styled_terminal && !no_color;
     let width = rows.iter().map(|r| r.0.chars().count()).max().unwrap_or(0);
     for (k, v) in rows {
         if color {
@@ -184,15 +228,7 @@ pub fn size(path: &Path) -> Result<u64> {
     Ok(total)
 }
 
-pub fn report(result: Result<(serde_json::Value, i32)>, machine: bool) -> i32 {
-    let (value, code) = match result {
-        Ok(v) => v,
-        Err(e) if machine => (serde_json::json!({"error":format!("{e:#}")}), 1),
-        Err(e) => {
-            eprintln!("{e:#}");
-            return 1;
-        }
-    };
+pub fn report(value: &serde_json::Value, machine: bool) {
     if machine {
         println!("{value}")
     } else {
@@ -222,10 +258,9 @@ pub fn report(result: Result<(serde_json::Value, i32)>, machine: bool) -> i32 {
             }
         }
         let mut data = Vec::new();
-        rows("", &value, &mut data);
+        rows("", value, &mut data);
         table(&data);
     }
-    code
 }
 
 pub fn duration(s: &str) -> Result<u64, String> {
@@ -259,10 +294,10 @@ mod tests {
     fn no_color_suppresses_ansi_on_a_terminal() {
         let rows = [("Ports".into(), "2".into())];
         let mut output = Vec::new();
-        super::write_table(&mut output, &rows, true, None).unwrap();
+        super::write_table(&mut output, &rows, true, false).unwrap();
         assert!(output.windows(2).any(|w| w == b"\x1b["));
         output.clear();
-        super::write_table(&mut output, &rows, true, Some("1".as_ref())).unwrap();
+        super::write_table(&mut output, &rows, true, true).unwrap();
         assert_eq!(output, b"Ports  2\n");
     }
     use super::LidMode;

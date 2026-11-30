@@ -28,7 +28,7 @@ type SocketOwners = BTreeMap<u64, BTreeSet<(u32, String)>>;
 pub(super) fn owners(
     root_dir: &Path,
     wanted: &BTreeSet<u64>,
-    identity: impl Fn(&Path) -> Option<String>,
+    identity: fn(&Path) -> Option<String>,
 ) -> Result<(SocketOwners, bool)> {
     let mut map = SocketOwners::new();
     let mut hidden = false;
@@ -109,7 +109,7 @@ fn snapshot(root_dir: &Path) -> Result<Vec<Entry>> {
             ))
         },
     )?;
-    let mut entries = BTreeSet::new();
+    let mut entries = Vec::new();
     for socket in sockets {
         let ip = socket.addr.ip();
         let scope = if ip.is_loopback()
@@ -125,7 +125,7 @@ fn snapshot(root_dir: &Path) -> Result<Vec<Entry>> {
             .flatten()
             .map(|(_, path)| path.as_str());
         for exe_path in paths.chain((!owners.contains_key(&socket.inode)).then_some("unknown")) {
-            entries.insert(Entry {
+            entries.push(Entry {
                 proto: socket.proto.clone(),
                 bind_addr: ip.to_string(),
                 port: socket.addr.port(),
@@ -134,7 +134,9 @@ fn snapshot(root_dir: &Path) -> Result<Vec<Entry>> {
             });
         }
     }
-    Ok(entries.into_iter().collect())
+    entries.sort_unstable();
+    entries.dedup();
+    Ok(entries)
 }
 
 fn checksum(entries: &[Entry]) -> Result<String> {

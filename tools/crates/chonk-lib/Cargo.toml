@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 anyhow.workspace = true
+clap.workspace = true
 serde_json.workspace = true
-serde.workspace = true
 tempfile.workspace = true
-time = { version = "0.3", features = ["formatting"] }
+time = "0.3"

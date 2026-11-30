@@ -55,7 +55,7 @@ fn status() -> Result<Value> {
     let battery = metrics::battery_paths().next().is_some();
     let guard = output("nap", &["guard", "status", "--json"])
         .ok()
-        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|s| serde_json::from_slice::<Value>(s.as_bytes()).ok())
         .and_then(|v| v["enabled"].as_bool());
     let governors: Vec<_> = metrics::entries(GOVERNOR_POLICIES)
         .filter_map(|p| metrics::read(p.join("scaling_governor")))

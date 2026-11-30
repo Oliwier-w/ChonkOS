@@ -1,5 +1,4 @@
-use anyhow::Result;
-use clap::Parser;
+#[cfg(any(test, target_os = "linux"))]
 use serde_json::Value;
 
 mod cli;
@@ -24,7 +23,7 @@ fn thermal(kind: &str, temp: &str) -> Option<Value> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use anyhow::{ensure, Context};
+    use anyhow::{ensure, Context, Result};
     use chonk_lib::{LidMode, LID_CONFIG};
     use serde_json::json;
     use std::{fs, os::unix::process::ExitStatusExt, process::Command};
@@ -132,29 +131,25 @@ mod linux {
         Ok((v, 0))
     }
 }
-fn main() {
-    let cli = Cli::try_parse().unwrap_or_else(|error| {
-        if error.use_stderr()
-            && std::env::args_os()
-                .take_while(|arg| arg != "--")
-                .any(|arg| arg == "--json")
+fn main() -> std::process::ExitCode {
+    chonk_lib::run_cli::<Cli>(|cli, machine| {
+        #[cfg(target_os = "linux")]
         {
-            let result = Err(anyhow::anyhow!("{}", error.render()));
-            std::process::exit(chonk_lib::report_versioned(result, true));
+            let versioned = matches!(cli.cmd, Cmd::Dive { .. });
+            let (value, code) = linux::run(cli.cmd, machine)?;
+            if versioned {
+                chonk_lib::report_versioned(value, cli.json, code)
+            } else {
+                chonk_lib::report(&value, cli.json);
+                Ok(code)
+            }
         }
-        error.exit();
-    });
-    let versioned = matches!(cli.cmd, cli::Cmd::Dive { .. });
-    #[cfg(target_os = "linux")]
-    let result = linux::run(cli.cmd, cli.json);
-    #[cfg(not(target_os = "linux"))]
-    let result: Result<(Value, i32)> = Err(anyhow::anyhow!("nap requires Linux"));
-    let report = if versioned {
-        chonk_lib::report_versioned
-    } else {
-        chonk_lib::report
-    };
-    std::process::exit(report(result, cli.json))
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (cli, machine);
+            anyhow::bail!("nap requires Linux")
+        }
+    })
 }
 #[cfg(test)]
 mod tests {
