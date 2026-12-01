@@ -2,17 +2,24 @@
 set -e
 
 if [ "$1" = "install" ] || [ "$1" = "upgrade" ]; then
+    release=${DPKG_ROOT:-}/usr/lib/os-release
+    saved=$release.debian
     owner=$(dpkg-divert --listpackage /usr/lib/os-release)
     if [ -n "$owner" ] && [ "$owner" != "chonkos-branding" ]; then
         echo "chonkos-branding: /usr/lib/os-release is already diverted by foreign package '$owner'; aborting." >&2
         exit 1
     fi
-    if [ ! -e /usr/lib/os-release.debian ] && [ -e /usr/lib/os-release ] &&
-        ! grep -q '^ID=chonkos$' /usr/lib/os-release 2>/dev/null; then
-        # /usr/lib/os-release belongs to the Essential base-files package, so the
-        # diversion must not rename it away (see dpkg-divert --no-rename). Keep a
-        # copy so postrm can restore the distribution file on removal.
-        cp -a /usr/lib/os-release /usr/lib/os-release.debian
+    if [ -z "$owner" ] || [ ! -e "$saved" ]; then
+        # Refresh the snapshot if an earlier attempt stopped before adding the diversion.
+        # Leave the Essential base-files copy readable throughout the operation.
+        if [ ! -r "$release" ] || grep -qx 'ID=chonkos' "$release"; then
+            echo 'chonkos-branding: cannot save the distribution os-release.' >&2
+            exit 1
+        fi
+        tmp=$saved.chonkos-tmp
+        trap 'rm -f -- "$tmp"' EXIT
+        cp -p -- "$release" "$tmp"
+        mv -fT -- "$tmp" "$saved"
     fi
     dpkg-divert --package chonkos-branding --add --no-rename \
         --divert /usr/lib/os-release.debian /usr/lib/os-release

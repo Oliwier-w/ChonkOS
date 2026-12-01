@@ -1,8 +1,7 @@
 name: Publish APT repository
 on:
   push:
-    tags: ['v*.*.*']
-  workflow_dispatch:
+    tags: ['v*']
 
 permissions:
   contents: read
@@ -18,6 +17,7 @@ jobs:
 
   publish:
     needs: checks
+    environment: apt-release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -33,15 +33,17 @@ jobs:
         with:
           name: checked-packages
           path: build
-      - name: Validate release version and collect Conventional Commits
+      - name: Verify release tag and package version
         run: |
-          version=$(jq -er '.version' build/metrics.json)
-          tag="v$version"
-          if [[ $GITHUB_REF_TYPE == tag ]]; then test "$GITHUB_REF_NAME" = "$tag"; fi
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            test "$(git rev-list -1 "$tag")" = "$GITHUB_SHA"
-          fi
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          test "$GITHUB_REF_TYPE" = tag
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse "refs/tags/${GITHUB_REF_NAME}^{commit}")" = "$GITHUB_SHA"
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("tools/Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          test "${GITHUB_REF_NAME#v}" = "$version"
+          test "$(jq -er '.version' build/metrics.json)" = "$version"
+          echo "RELEASE_TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+      - name: Collect Conventional Commits
+        run: |
           range=$GITHUB_SHA
           previous=$(git describe --tags --match 'v*.*.*' --abbrev=0 "$GITHUB_SHA^" 2>/dev/null || true)
           if [[ -n $previous ]]; then range="$previous..$GITHUB_SHA"; fi

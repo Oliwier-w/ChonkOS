@@ -469,15 +469,11 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         if should_arm_dive(Path::new("/sys/class/power_supply"), force_dive) {
             steps.push(vec!["nap", "dive", "enable", "--threshold", &threshold]);
         }
-        if let Some(unit) = manager.as_deref() {
-            steps.push(vec!["systemctl", "disable", "--now", unit]);
-        }
-        if Path::new("/usr/lib/systemd/system/greetd.service").exists() {
-            steps.push(vec!["systemctl", "disable", "--now", "greetd.service"]);
-        }
-        steps.push(vec!["systemctl", "enable", dash]);
-        steps.push(vec!["systemctl", "start", dash]);
-        steps.push(vec!["systemctl", "set-default", "multi-user.target"]);
+        steps.extend(homelab_systemd_steps(
+            dash,
+            manager.as_deref(),
+            Path::new("/usr/lib/systemd/system/greetd.service").exists(),
+        ));
         if dark {
             steps.push(vec!["nap", "dark", "on"]);
         }
@@ -666,7 +662,6 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
                         _ => {}
                     }
                 }
-                restore(&["set-default", old_target.trim()]);
                 #[cfg(unix)]
                 let alias_error =
                     match restore_display_alias(Path::new(DISPLAY_MANAGER), old_alias.as_deref()) {
@@ -677,6 +672,7 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
                         Ok(false) => None,
                         Err(error) => Some(error),
                     };
+                restore(&["set-default", old_target.trim()]);
                 for &(unit, _, active) in &units {
                     if active && !chonk_lib::unit_active(unit) {
                         restore(&["start", unit]);
@@ -697,6 +693,27 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         }
     }
     Ok(json!({"mode":name,"dry_run":dry,"steps":steps}))
+}
+
+fn homelab_systemd_steps<'a>(
+    dash: &'a str,
+    manager: Option<&'a str>,
+    greetd_installed: bool,
+) -> Vec<Vec<&'a str>> {
+    // Prepare the next boot before stopping any display manager.
+    let mut steps = vec![
+        vec!["systemctl", "set-default", "multi-user.target"],
+        vec!["systemctl", "enable", dash],
+        vec!["sync", "-f", "/etc/systemd/system"],
+    ];
+    if let Some(unit) = manager {
+        steps.push(vec!["systemctl", "disable", "--now", unit]);
+    }
+    if greetd_installed {
+        steps.push(vec!["systemctl", "disable", "--now", "greetd.service"]);
+    }
+    steps.push(vec!["systemctl", "start", dash]);
+    steps
 }
 
 pub fn doctor() -> (String, String, bool) {
@@ -739,6 +756,22 @@ mod tests {
         assert!(restore_display_alias(&alias, None)?);
         assert_eq!(optional_link(&alias)?, None);
         Ok(())
+    }
+
+    #[test]
+    fn homelab_prepares_next_boot_before_stopping_display_managers() {
+        let dash = "chonkos-tty-dash@tty1.service";
+        assert_eq!(
+            homelab_systemd_steps(dash, Some("lightdm.service"), true),
+            vec![
+                vec!["systemctl", "set-default", "multi-user.target"],
+                vec!["systemctl", "enable", dash],
+                vec!["sync", "-f", "/etc/systemd/system"],
+                vec!["systemctl", "disable", "--now", "lightdm.service"],
+                vec!["systemctl", "disable", "--now", "greetd.service"],
+                vec!["systemctl", "start", dash],
+            ],
+        );
     }
 
     #[test]

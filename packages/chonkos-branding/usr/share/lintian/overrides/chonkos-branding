@@ -1,0 +1,2 @@
+# Maintainer scripts replace the diverted base-files path atomically.
+chonkos-branding: diversion-for-unknown-file usr/lib/os-release [preinst:*]
