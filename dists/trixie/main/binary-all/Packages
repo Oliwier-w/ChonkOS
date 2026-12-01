@@ -78,6 +78,22 @@ SHA512: 8dd470ca263cc7a42362df0d73f8ac89fd63cf1bac0d48aeafde2b0be5975216a6cf25cb
 Description: ChonkOS APT archive signing keyring and repository source
  Installs the ChonkOS archive signing key and the DEB822 repository source.
 
+Package: chonkos-archive-keyring
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: misc
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 10
+Filename: pool/main/chonkos-archive-keyring_0.6.2_all.deb
+Size: 2152
+MD5sum: 1bac7fdce600be102b7c2e19f0aed69c
+SHA1: f31f2ed0b0b6ce484fad1b189adf62ab5f27c14c
+SHA256: 313b413d199ef5a1d79d859186514e2a3557575e5cbcd8014fd72c8c054d6a20
+SHA512: b2fb805992e372e8cf81a301e27fac75d0008ffc2a2e98e7e4bdd9e49b9d7714ba72792a8252e955d719d2e3f14b8430d657e34b645d2979b013fbddf4dd58bd
+Description: ChonkOS APT archive signing keyring and repository source
+ Installs the ChonkOS archive signing key and the DEB822 repository source.
+
 Package: chonkos-branding
 Architecture: all
 Version: 0.4.0
@@ -160,6 +176,23 @@ MD5sum: c04ca936c63c4a970fd01899238350ee
 SHA1: a363da0707d5b94e2f419c8296c4994f9f1ab82d
 SHA256: ea6bbb88d4dc43207d219c0c0597b2faf77df3ca838d3347d1d5315642dc0484
 SHA512: 82753f4a6d1916332bf35e60b2e8c204f15a6090c5e03c708b71f8ffda35670b5c41c3c5376c9fc88f8c9ec7fbf5809bdee6aee9f599b258e7d7b37d9bc5d2a9
+Description: ChonkOS branding and fastfetch config
+ Sets ChonkOS os-release info and installs the Chonky fastfetch logo.
+
+Package: chonkos-branding
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: misc
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 37
+Depends: fastfetch
+Filename: pool/main/chonkos-branding_0.6.2_all.deb
+Size: 5324
+MD5sum: cc5e91ce0d6142cb43b9885d5b0fb8ee
+SHA1: f25debeb1f28a07ee3c10deeddb28007c8f23d8a
+SHA256: d7a84130c6fb1230ced9869230e9f4bb85685b597369c7ccb31362ecdf6bfd37
+SHA512: b28049ea947d1b762b9748dbe7a77fb3478d6d5d1b34015a31879324e39c909409057fe91d395d3275ef476040a117cffc84ed8822c9d665f83e72ac387066d5
 Description: ChonkOS branding and fastfetch config
  Sets ChonkOS os-release info and installs the Chonky fastfetch logo.
 
@@ -252,6 +285,24 @@ SHA512: a5e1a7e89f76543fca116afd8b3813f1563c6c308bd49f0d7f6d99f28ba67a83ce6e8d01
 Description: Base CLI packages for ChonkOS
  Metapackage pulling core terminal tools, system defaults, shell config, and ChonkOS branding.
 
+Package: chonkos-core
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: metapackages
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 8
+Depends: chonkos-branding, chonkos-tools, chonkos-system, chonkos-shell, chonkos-archive-keyring, curl, ca-certificates, gnupg, fastfetch, ripgrep, fd-find, fzf, tmux, btop
+Suggests: git
+Filename: pool/main/chonkos-core_0.6.2_all.deb
+Size: 1928
+MD5sum: a52bbec46cdf4aadb01618daa34ca131
+SHA1: a6037fd2296b297d1b2c5ab5e9ce6d1b5528e228
+SHA256: 0cf2366e689224d7e1120050faba0a0c0739efef4ad459d4949b87c96bb1367d
+SHA512: be70a31ac1a4d95b3748f359767f8a6a5d006c3ef5e30bb2b9618136527b4f0ab92f83930877edc8a8a46b629e52a895f43b2a1f97422824528526573316dce2
+Description: Base CLI packages for ChonkOS
+ Metapackage pulling core terminal tools, system defaults, shell config, and ChonkOS branding.
+
 Package: chonkos-desktop-x11
 Architecture: all
 Version: 0.5.0
@@ -332,6 +383,26 @@ Description: ChonkOS X11 fallback desktop (i3 + Dunst) for legacy NVIDIA GPUs
  systems where the Wayland session cannot run (NVIDIA driver series 550
  and older), started by tuigreet via greetd.
 
+Package: chonkos-desktop-x11
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: x11
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 31
+Depends: chonkos-core (= 0.6.2), i3-wm, dunst, xserver-xorg-core, xserver-xorg-input-libinput, libgl1-mesa-dri, xinit, xterm | x-terminal-emulator, rofi, xclip, scrot, brightnessctl, pipewire-audio, greetd, tuigreet, fonts-jetbrains-mono
+Conflicts: chonkos-desktop
+Filename: pool/main/chonkos-desktop-x11_0.6.2_all.deb
+Size: 4808
+MD5sum: 99f4492a46dfade86dfb4b11f6dd4203
+SHA1: e892c2f8cb82687ee0cd45019f7b28c22c537276
+SHA256: 17711711c8d6114adb5dc7b91e7129c92d818880b04619e74cc8712445542775
+SHA512: 5e7af575ada8f92c3cb75d15276314a656c9bee923d3ef5b8a9a030647e5bd2fe6ae3ff9a1366b3a44b6540cf62da8c0087407a41f3fa32dfa5e1f443d5ef6b3
+Description: ChonkOS X11 fallback desktop (i3 + Dunst) for legacy NVIDIA GPUs
+ Flat Arctic i3 session with Dunst notifications and Rofi launcher for
+ systems where the Wayland session cannot run (NVIDIA driver series 550
+ and older), started by tuigreet via greetd.
+
 Package: chonkos-desktop
 Architecture: all
 Version: 0.5.0
@@ -407,6 +478,26 @@ MD5sum: cb23b5c7bdfaff6a748080680cbbc10c
 SHA1: 4a2546f53ad1dd9c8e9233d2e7a8d130b3bb3060
 SHA256: fcf48f067038770c256775f553df319f4d646c2069e6828ca608ad60397f5858
 SHA512: 59977f0ac82be7d1cfddf2593611228e7f473b19ad8a94c0ab4d13b4f2bdc2e7a3bdde125c262c372b1d57731d77584467b7f8ffba9b782747d6598225bcec31
+Description: ChonkOS Arctic Wayland desktop environment (Sway + Waybar + Foot)
+ Flat slate-blue and cyan Wayland desktop assembled from segmented
+ configuration layers: Sway compositor, Waybar status bar, Foot terminal,
+ Fuzzel launcher and Mako notifications, with tuigreet as the greeter.
+
+Package: chonkos-desktop
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: x11
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 50
+Depends: chonkos-core (= 0.6.2), sway, swaybg, swaylock, swayidle, kanshi, wlr-randr, waybar, foot, fuzzel, mako-notifier, grim, slurp, wl-clipboard, brightnessctl, xdg-desktop-portal-wlr, pipewire-audio, greetd, tuigreet, fonts-jetbrains-mono
+Conflicts: chonkos-desktop-x11
+Filename: pool/main/chonkos-desktop_0.6.2_all.deb
+Size: 8408
+MD5sum: c980b814e9450345c67b21e4a71ba891
+SHA1: 4e0977bc02316486c8a37c69c5299b1dd0b7ec8e
+SHA256: dc710bdf7c4dadea9a9028c4de8da45cbc7abe46c0de524f6e81033d47b10852
+SHA512: ec05bccbfdf77df66440036e74458042a47062c864ada936b774d02fed3d97385dbae8a72aa0bddc7180abd113e716eca7feb5bcb53ca5497405c1911c80d921
 Description: ChonkOS Arctic Wayland desktop environment (Sway + Waybar + Foot)
  Flat slate-blue and cyan Wayland desktop assembled from segmented
  configuration layers: Sway compositor, Waybar status bar, Foot terminal,
@@ -497,6 +588,23 @@ SHA512: 5e7f1173bf84874de92925f339e29de55d3926c12edc249f0a17f5fb6b16d55953b56274
 Description: Minimalist shell configuration and MOTD for ChonkOS
  Provides Bash defaults, tmux settings and a local login summary.
 
+Package: chonkos-shell
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: shells
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 15
+Depends: bash-completion, tmux, fzf, ripgrep, fd-find
+Filename: pool/main/chonkos-shell_0.6.2_all.deb
+Size: 3088
+MD5sum: 74597e3cd4e211253e420e6e9df67ef0
+SHA1: 25f934dafc51696db6c9442fddf1afa414b518a7
+SHA256: a3b363431aaf699fe773a5879e67275873aad94948239a8f24a3849fae9ed938
+SHA512: 17b832a0947af332ca001b5396b3713edd8ed8a67f9f0ac1b5b14b9befc3e4c26be24b5d9c2acb2a200666402682148ac9a16c2e799e67450a81df91e2b62cb3
+Description: Minimalist shell configuration and MOTD for ChonkOS
+ Provides Bash defaults, tmux settings and a local login summary.
+
 Package: chonkos-system
 Architecture: all
 Version: 0.4.0
@@ -582,6 +690,23 @@ MD5sum: 9c04eacae080ec569044eb12b2280020
 SHA1: 6c35af2a5503603f347e59e82a66bc35133ad939
 SHA256: f47b6e49c8f28946d0038262459c821a86a93afa149fc21b02d61648f3623dfc
 SHA512: 1c25ea17ef02f0040c7d9998d3c195b446f245cdb9ae6fcbfbe5945165c29ce97293cbb9baa8c0ef4aa023e381943a6ff25d13b6ff4d2019d69f7db86828fe68
+Description: System tuning and hardware defaults for ChonkOS
+ Configures compressed swap, kernel parameters and laptop power management.
+
+Package: chonkos-system
+Architecture: all
+Version: 0.6.2
+Priority: optional
+Section: admin
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 34
+Depends: zram-tools, tlp
+Filename: pool/main/chonkos-system_0.6.2_all.deb
+Size: 4348
+MD5sum: 850711cef09cb13ebeee2bf549be836f
+SHA1: 6148560780e2913ddaec820c2a73bb0bde40f29d
+SHA256: 41bdd9ac4931b908b5c4ca74e859b18644fbc65a60acab81b7577e069480cbf7
+SHA512: cbde7ad50754e79a86786ef1c753b324e1911a9f8fd609c2d7843c6c232883e7135d46cc142bfa518806a35fb869f310668709b47e67b460973b7e6a2f559bf1
 Description: System tuning and hardware defaults for ChonkOS
  Configures compressed swap, kernel parameters and laptop power management.
 

@@ -46,3 +46,51 @@ SHA512: 03d986d550f9d284af335236f6023c0e90eb109839984bc5fa3dbbfd716925b3a8e97a27
 Description: Native Rust CLI toolkit for ChonkOS
  Minimal static system tools (chonk, scale, nap, whisker, seal), completions, and man pages.
 
+Package: chonkos-tools
+Architecture: amd64
+Version: 0.6.0
+Priority: optional
+Section: utils
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 4459
+Filename: pool/main/chonkos-tools_0.6.0_amd64.deb
+Size: 857076
+MD5sum: 4edbf899fd3974c1c439ba2a05a83c66
+SHA1: 08cfa52128d9520fe96fa7ee8ceffa85a185bc92
+SHA256: 5ae5bf231c44642ffac1708af5088c9008ef34d051547c26eb88f6aba1ef0e39
+SHA512: d969736388da1763b36d32a53ab8195aa6d2d082aeaffbeb035c54117e16a99225f6d547f5c53624737dbb6bf70034434f1315c23092421cc9de8688858d7dd1
+Description: Native Rust CLI toolkit for ChonkOS
+ Minimal static system tools (chonk, scale, nap, whisker, seal), completions, and man pages.
+
+Package: chonkos-tools
+Architecture: amd64
+Version: 0.6.1
+Priority: optional
+Section: utils
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 4459
+Filename: pool/main/chonkos-tools_0.6.1_amd64.deb
+Size: 857236
+MD5sum: 5af37ebd8729d166139dcc23be36bf48
+SHA1: 4219791ef4ddec4c5cb6d9544171f0e01d6d50b1
+SHA256: 4b7cafd8b3e5daa4f44a0e38676696e66dfd1ca7abeefdf291a4c228a8aee9a5
+SHA512: dedc02a1416d4beb2243aaf4128456e61029ee60809645766eae1bbbe2a6430e64bc9c9773cc608c0559c86ed5477a41b1ff7c6abf6709ac71123a7841c38769
+Description: Native Rust CLI toolkit for ChonkOS
+ Minimal static system tools (chonk, scale, nap, whisker, seal), completions, and man pages.
+
+Package: chonkos-tools
+Architecture: amd64
+Version: 0.6.2
+Priority: optional
+Section: utils
+Maintainer: Oliwier-w <oliwier-w@users.noreply.github.com>
+Installed-Size: 4459
+Filename: pool/main/chonkos-tools_0.6.2_amd64.deb
+Size: 857132
+MD5sum: 4c9eb65c84a9ef155df9ab732793f1ec
+SHA1: 0b38986c42e07f0a17c06da272d2bd5f602b3565
+SHA256: f562da3930f10bf387025a214ad2930639fb8a02f2aeeda03cc1482cd0db3883
+SHA512: 706be7f2a0db9ae14578b2ba466151f379fe098aec98e2a208974d087fe776ee243eea75a9ff1d763e989eced5bb39b542b7bab6c4b59a21536fbe071d8f730e
+Description: Native Rust CLI toolkit for ChonkOS
+ Minimal static system tools (chonk, scale, nap, whisker, seal), completions, and man pages.
+
