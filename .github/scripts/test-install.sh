@@ -139,8 +139,10 @@ EOF
     mkdir -p "${override%/*}"
     printf '# Preserve this override across upgrades\n' > "$override"
     sha256sum "$override" > /tmp/upgrade-override.sha256
+    expected_version=$(dpkg-deb -f "$1" Version)
+    dpkg --compare-versions "$expected_version" gt 0.5.1
     for archive do
-        test "$(dpkg-deb -f "$archive" Version)" = 0.6.0
+        test "$(dpkg-deb -f "$archive" Version)" = "$expected_version"
     done
     # Use the local archives even when their version is already published.
     printf 'Enabled: no\n' >> /etc/apt/sources.list.d/chonkos.sources
@@ -148,7 +150,7 @@ EOF
     apt-get install -y --no-install-recommends "$@"
     sha256sum -c /tmp/upgrade-override.sha256
     for tool in chonk scale nap whisker seal; do
-        test "$("$tool" --version)" = "$tool 0.6.0"
+        test "$("$tool" --version)" = "$tool $expected_version"
     done
 
     json_contract() {

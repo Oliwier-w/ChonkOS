@@ -1,29 +1,31 @@
 #!/bin/sh
 set -e
 
-# Restore the diverted distribution os-release. With "force" the saved copy
-# always replaces the current file (the current file is ChonkOS's); otherwise
-# it only fills a missing path so the file of a replacing package is kept.
-restore() {
-    if [ "$(dpkg-divert --listpackage /usr/lib/os-release)" = chonkos-branding ]; then
+case "$1" in
+    remove|purge|abort-install|disappear)
+        # Once the diversion is gone, base-files owns the live path again.
+        owner=$(dpkg-divert --listpackage /usr/lib/os-release)
+        [ "$owner" = chonkos-branding ] || exit 0
+
+        release=${DPKG_ROOT:-}/usr/lib/os-release
+        saved=$release.debian
+        if [ "$1" = disappear ] && [ -e "$release" ] &&
+            ! grep -qx 'ID=chonkos' "$release"; then
+            # Preserve the replacing package's file.
+            rm -f -- "$saved"
+        elif [ -e "$saved" ]; then
+            # Consume the latest Debian copy atomically while base-files is
+            # still diverted. An upgrade before a retry may populate it again.
+            mv -fT -- "$saved" "$release"
+        elif [ ! -r "$release" ] || grep -qx 'ID=chonkos' "$release"; then
+            echo 'chonkos-branding: cannot restore the distribution os-release.' >&2
+            exit 1
+        fi
+
         dpkg-divert --package chonkos-branding --remove --no-rename \
             --divert /usr/lib/os-release.debian /usr/lib/os-release
-    fi
-    if [ -e /usr/lib/os-release.debian ]; then
-        if [ "$1" = force ] || [ ! -e /usr/lib/os-release ]; then
-            mv -f /usr/lib/os-release.debian /usr/lib/os-release
-        fi
-    fi
-}
-
-case "$1" in
-    remove|abort-install)
-        restore force
-        ;;
-    disappear)
-        restore soft
         ;;
     abort-upgrade)
-        # Keep the diversion: the previously installed version maintained it.
+        # The previously installed version still uses the diversion and live file.
         ;;
 esac

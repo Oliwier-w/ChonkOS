@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure|abort-remove)
+        root=${DPKG_ROOT:-}
+        release=$root/usr/lib/os-release
+        tmp=$release.chonkos-tmp
+        trap 'rm -f -- "$tmp"' EXIT
+        # Keep the live path outside dpkg's payload so removal cannot unlink it.
+        cp -p -- "$root/usr/share/chonkos/os-release" "$tmp"
+        mv -fT -- "$tmp" "$release"
+        ;;
+esac
