@@ -1,23 +1,23 @@
 {
   "binaries": {
     "chonk": {
-      "sha256": "06f5efad848324e839c552f34335a6c827738735f2f569576c59fcda32406d77",
+      "sha256": "c4984c9e9a6a6279672d4c61993763c3cb67af31f12ad37a6f7b24fba6769e12",
       "size_bytes": 979800
     },
     "nap": {
-      "sha256": "8bdb0edd630d880b4e49ffe2fd7835347b8ce4da815ebc146a8fed4b6b3dd192",
+      "sha256": "1b967638ab08a3245edd2653850e85eef346302ab078b3dc902464dd8fc53642",
       "size_bytes": 828216
     },
     "scale": {
-      "sha256": "8878d839a16c55ecab3b9daccadb9ed35f78c9405e2d122e3c55fbbe2bb4084f",
+      "sha256": "455c8322bf7ef50ab127b0b843e332018fe1e37cff65dc509e03bfaa32522544",
       "size_bytes": 742192
     },
     "seal": {
-      "sha256": "76ef2460cb455869565a69783552d00e1714ea38b1e691a9c4c7075026e34148",
+      "sha256": "d63fcc2bdca00dae85efafad9506ce330c13058592246b5365ba3276590edb07",
       "size_bytes": 815896
     },
     "whisker": {
-      "sha256": "5da19f2148943b399dc9907c4f64ecb574d14fff358a6713904487f42a123219",
+      "sha256": "2b0186cb99c14224c1cfd4af4260ca04d9ee2e862230c8fe29af015b301a1ab1",
       "size_bytes": 967592
     }
   },
@@ -26,7 +26,7 @@
       "installed_size_kib": 10
     },
     "chonkos-branding": {
-      "installed_size_kib": 35
+      "installed_size_kib": 37
     },
     "chonkos-core": {
       "installed_size_kib": 8
@@ -47,5 +47,5 @@
       "installed_size_kib": 4459
     }
   },
-  "version": "0.6.0"
+  "version": "0.6.1"
 }

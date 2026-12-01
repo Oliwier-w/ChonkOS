@@ -2,14 +2,14 @@ Acquire-By-Hash: yes
 Architectures: amd64 all
 Codename: trixie
 Components: main
-Date: Mon, 30 Nov 2026 19:13:19 +0000
+Date: Tue, 01 Dec 2026 09:43:38 +0000
 Label: ChonkOS
 Origin: ChonkOS
 Suite: trixie
 SHA256:
- dcad467570dea07f315254e3af4f653226e3105e9db221c1d45770eefaf5bc91            20996 main/binary-all/Packages
- 296b22f0d772ad8c0ab0bf7073b201caa450918f7c4e26c847d5d7fb76035f6b             6211 main/binary-all/Packages.gz
- d10e314ab48911397c29f7bf142a1529dc651f9a4a2e158e6dac06dc1fec4bde             5548 main/binary-all/Packages.xz
- 7b975a42c5d1d07c480fb919740623a1fdb4706dc4463d36a1fadea0e2c34804             2704 main/binary-amd64/Packages
- 14b6ba780fe0a13a4583da6b760dfa9d283b1bcf75b5e3e6c915569618f7b0fe             1067 main/binary-amd64/Packages.gz
- 6ad37074afcef950a2b89425f46af5a3965fa0a4def37312b2c41aac9e1aea6a             1076 main/binary-amd64/Packages.xz
+ 8ef534a3693c4833f3315e0aa86ab09e5313eaca1883c7019cb8e783c4981418            26777 main/binary-all/Packages
+ bd150a7e5737373c8527b653b4856ae1f772c2e43bd87a2922bab53038e8a130             7533 main/binary-all/Packages.gz
+ 1fe3c55b89174e119dad36e791e6ff60c23f76e80d7f4b4bfac735efc42f1944             6616 main/binary-all/Packages.xz
+ b699686a53f3610f386825b958071d75569a2737352f9d44f85c07200dfa0424             3380 main/binary-amd64/Packages
+ 55b768549a243e09c8cf5408334ff0e3a2fc24b17a941e4fe6666a9cdb895dd9             1252 main/binary-amd64/Packages.gz
+ b3330431ce4f216609261af63237ea0011517e69164ea40dd35e66fdd7238708             1232 main/binary-amd64/Packages.xz
