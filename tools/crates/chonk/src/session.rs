@@ -219,6 +219,84 @@ font_size = 11
 }
 
 const DISPLAY_MANAGER: &str = "/etc/systemd/system/display-manager.service";
+const TTY1: &str = "/dev/tty1";
+const PERSIST_MODE: &[&str] = &["persist-mode"];
+const ACTIVATE_TTY1: &[&str] = &["activate-vt", "1"];
+
+#[cfg(target_os = "linux")]
+fn activate_tty1(consoles: &[&str]) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::time::Duration;
+
+    // Linux VT ioctls from linux/vt.h.
+    const VT_ACTIVATE: libc::Ioctl = 0x5606;
+    const VT_WAITACTIVE: libc::Ioctl = 0x5607;
+    const VT1: libc::c_ulong = 1;
+
+    for path in consoles {
+        let console = match fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(console) => console,
+            Err(error) if vt_unavailable(&error) => continue,
+            Err(error) => return Err(error),
+        };
+        let fd = console.as_raw_fd();
+        if unsafe { libc::ioctl(fd, VT_ACTIVATE, VT1) } < 0 {
+            let error = io::Error::last_os_error();
+            if vt_unavailable(&error) {
+                continue;
+            }
+            return Err(error);
+        }
+
+        // A compositor can delay releasing its VT. The waiting thread owns the
+        // console descriptor and exits with the mode worker on timeout.
+        let (send, receive) = mpsc::channel();
+        std::thread::Builder::new().spawn(move || {
+            let result = if unsafe { libc::ioctl(console.as_raw_fd(), VT_WAITACTIVE, VT1) } < 0 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            };
+            let _ = send.send(result);
+        })?;
+        return match receive.recv_timeout(Duration::from_secs(5)) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "VT 1 did not become active",
+            )),
+            Err(RecvTimeoutError::Disconnected) => Err(io::Error::other("VT wait ended early")),
+        };
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn vt_unavailable(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(
+            libc::ENOENT
+                | libc::ENODEV
+                | libc::ENXIO
+                | libc::ENOTTY
+                | libc::EACCES
+                | libc::EPERM
+                | libc::ENOSYS
+        )
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn activate_tty1(_: &[&str]) -> io::Result<()> {
+    Ok(())
+}
 
 fn optional_link(path: &Path) -> Result<Option<PathBuf>> {
     match fs::read_link(path) {
@@ -404,7 +482,11 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         let dashboard = chonk_lib::unit_active(dash);
         let drift = match saved.as_deref() {
             Some("desktop") => !greetd || dashboard || target.trim() != "graphical.target",
-            Some("homelab") => greetd || !dashboard || target.trim() != "multi-user.target",
+            Some("homelab") => {
+                greetd
+                    || (Path::new(TTY1).exists() && !dashboard)
+                    || target.trim() != "multi-user.target"
+            }
             _ => true,
         };
         return Ok(
@@ -412,7 +494,14 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         );
     }
     ensure!(dry || chonk_lib::root(), "Run with sudo");
-    // The login session may disappear while systemd switches the active console.
+    // Both the CLI and the worker can outlive the terminal that launched the switch.
+    #[cfg(target_os = "linux")]
+    if !dry
+        && name == "homelab"
+        && unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) } == libc::SIG_ERR
+    {
+        return Err(io::Error::last_os_error()).context("Ignoring SIGHUP during mode switch");
+    }
     if !dry && env::var_os("CHONKOS_MODE_WORKER").is_none() {
         let mut worker = std::process::Command::new("systemd-run");
 
@@ -473,10 +562,8 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
             dash,
             manager.as_deref(),
             Path::new("/usr/lib/systemd/system/greetd.service").exists(),
+            dark,
         ));
-        if dark {
-            steps.push(vec!["nap", "dark", "on"]);
-        }
     } else {
         ensure!(
             ["/usr/sbin/greetd", "/usr/bin/greetd"]
@@ -495,6 +582,7 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
             vec!["systemctl", "start", "greetd.service"],
             vec!["systemctl", "set-default", "graphical.target"],
             vec!["nap", "dive", "disable"],
+            PERSIST_MODE.to_vec(),
         ]);
     }
     if !dry {
@@ -522,6 +610,18 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
         let mut dive = false;
         let transition = (|| -> Result<()> {
             for step in &steps {
+                if step == PERSIST_MODE {
+                    power.push(SavedSetting::capture(state.to_path_buf())?);
+                    write_public_config(state, &format!("{name}\n"))?;
+                    continue;
+                }
+                if step == ACTIVATE_TTY1 {
+                    activate_tty1(&["/dev/tty0", "/dev/console"]).context("Activating VT 1")?;
+                    continue;
+                }
+                if step.starts_with(&["systemctl", "start", dash]) && !Path::new(TTY1).exists() {
+                    continue;
+                }
                 let mut cmd = std::process::Command::new(step[0]);
                 cmd.args(&step[1..]);
                 if step.starts_with(&["nap", "dive"]) {
@@ -590,8 +690,7 @@ pub fn mode(name: &str, dark: bool, dry: bool, force_dive: bool) -> Result<Value
                     );
                 }
             }
-            power.push(SavedSetting::capture(state.to_path_buf())?);
-            write_public_config(state, &format!("{name}\n"))
+            Ok(())
         })();
         if let Err(error) = transition {
             let mut recovery = Vec::new();
@@ -699,12 +798,16 @@ fn homelab_systemd_steps<'a>(
     dash: &'a str,
     manager: Option<&'a str>,
     greetd_installed: bool,
+    dark: bool,
 ) -> Vec<Vec<&'a str>> {
     // Prepare the next boot before stopping any display manager.
     let mut steps = vec![
         vec!["systemctl", "set-default", "multi-user.target"],
         vec!["systemctl", "enable", dash],
         vec!["sync", "-f", "/etc/systemd/system"],
+        vec!["systemctl", "start", dash],
+        PERSIST_MODE.to_vec(),
+        ACTIVATE_TTY1.to_vec(),
     ];
     if let Some(unit) = manager {
         steps.push(vec!["systemctl", "disable", "--now", unit]);
@@ -712,7 +815,9 @@ fn homelab_systemd_steps<'a>(
     if greetd_installed {
         steps.push(vec!["systemctl", "disable", "--now", "greetd.service"]);
     }
-    steps.push(vec!["systemctl", "start", dash]);
+    if dark {
+        steps.push(vec!["nap", "dark", "on"]);
+    }
     steps
 }
 
@@ -759,19 +864,38 @@ mod tests {
     }
 
     #[test]
-    fn homelab_prepares_next_boot_before_stopping_display_managers() {
+    fn homelab_persists_mode_and_activates_tty1_before_stopping_display_managers() {
         let dash = "chonkos-tty-dash@tty1.service";
-        assert_eq!(
-            homelab_systemd_steps(dash, Some("lightdm.service"), true),
-            vec![
+        for dark in [false, true] {
+            let mut expected = vec![
                 vec!["systemctl", "set-default", "multi-user.target"],
                 vec!["systemctl", "enable", dash],
                 vec!["sync", "-f", "/etc/systemd/system"],
+                vec!["systemctl", "start", dash],
+                vec!["persist-mode"],
+                vec!["activate-vt", "1"],
                 vec!["systemctl", "disable", "--now", "lightdm.service"],
                 vec!["systemctl", "disable", "--now", "greetd.service"],
-                vec!["systemctl", "start", dash],
-            ],
-        );
+            ];
+            if dark {
+                expected.push(vec!["nap", "dark", "on"]);
+            }
+            assert_eq!(
+                homelab_systemd_steps(dash, Some("lightdm.service"), true, dark),
+                expected
+            );
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn missing_and_non_vt_consoles_are_nonfatal() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let missing = dir.path().join("tty0");
+        let non_vt = dir.path().join("console");
+        fs::File::create(&non_vt)?;
+        activate_tty1(&[missing.to_str().unwrap(), non_vt.to_str().unwrap()])?;
+        Ok(())
     }
 
     #[test]

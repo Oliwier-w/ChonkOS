@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+ln -s chonkos.gpg /usr/share/keyrings/chonkos-archive-keyring.gpg
+systemctl enable greetd.service NetworkManager.service
+systemctl set-default graphical.target
+printf '%s\n' "      - 'calamares'" "      - 'live-boot-initramfs-tools'" >> /etc/calamares/modules/packages.conf
+for file in /usr/lib/os-release /etc/apt/sources.list.d/chonkos.sources /usr/share/keyrings/chonkos-archive-keyring.gpg; do
+    test -s "$file"
+done
+for tool in chonk scale nap whisker seal; do
+    test -x "/usr/bin/$tool"
+    test "$(stat -c %s "/usr/bin/$tool")" -le 1048576
+done

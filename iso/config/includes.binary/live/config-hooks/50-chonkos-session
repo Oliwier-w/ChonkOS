@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cat >> /etc/greetd/chonkos.toml <<'EOF'
+
+[initial_session]
+user = "live"
+command = "/usr/libexec/chonkos/sway-session"
+EOF
+# The Debian launcher grants local root access to Xwayland. Use the live
+# user's passwordless sudo session for the graphical installer.
+sed -i 's/^pkexec calamares$/sudo --preserve-env=DISPLAY env QT_QPA_PLATFORM=xcb calamares/' /usr/bin/calamares-install-debian
+sed -i 's/^Name=Install Debian$/Name=Install ChonkOS/' /usr/share/applications/calamares-install-debian.desktop
